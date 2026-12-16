@@ -1,0 +1,38 @@
+name: quiver-agent
+on:
+  schedule:
+    - cron: "0 1 * * *"   # find   - 02:00 Warsaw
+    - cron: "0 7 * * *"   # send   - 08:00 Warsaw
+    - cron: "0 8 * * *"   # report - 09:00 Warsaw
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "find / send / report"
+        required: true
+        default: "find"
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - name: run step
+        env:
+          SCHED: ${{ github.event.schedule }}
+          STEP_IN: ${{ inputs.step }}
+          DRY_RUN: ${{ vars.DRY_RUN }}
+          PAUSE: ${{ vars.PAUSE }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          case "$SCHED" in
+            "0 1 * * *") STEP=find;; "0 7 * * *") STEP=send;; "0 8 * * *") STEP=report;; *) STEP="$STEP_IN";;
+          esac
+          python main.py "$STEP"
