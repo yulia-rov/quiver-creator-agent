@@ -1,0 +1,55 @@
+"""All rules live here. Change numbers here, not in code."""
+
+# --- Daily volume ---
+DAILY_SEND_LIMIT = 60          # first-email cap per day
+SEND_WINDOW_MIN = 120          # spread sends over ~2 hours (8:00-10:00 Berlin)
+BOUNCE_STOP_RATE = 0.03        # stop sending if >3% bounced
+FOLLOWUP_AFTER_DAYS = 4        # one follow-up only (Nadia rule)
+
+# --- Strict creator rules (do not relax) ---
+FOLLOWERS_MIN = 1_500
+FOLLOWERS_MAX = 60_000
+MEDIAN_MIN = 2_000             # median views of 5 unpinned videos older than 7 days
+VIEWS_PER_FOLLOWER_MIN = 0.7
+MEDIAN_VIDEOS = 5
+MIN_VIDEO_AGE_DAYS = 7
+
+AGENCY_WORDS = ["agency", "mgmt", "management", "talent", "agencia", "agentur",
+                "represented by", "booking@", "manager"]
+UGC_WORDS = ["ugc", "rate card", "ratecard", "content creator for brands"]
+BAD_EMAIL_DOMAINS = ["mgmt", "talent", "agency", "media.com", "collective"]
+
+# --- What to search ---
+HASHTAGS = [
+    # moms / postpartum
+    "postpartum", "postpartumbody", "postpartumrecovery", "momlife", "momof2", "momof3",
+    "ftm", "newmom", "csectionrecovery", "diastasisrecti", "momover40",
+    # pelvic floor / leaking
+    "pelvicfloor", "pelvicfloorexercises", "kegel", "bladderleaks", "peewhenisneeze",
+    "incontinence", "coreandfloor",
+    # 40+ / perimenopause / menopause
+    "perimenopause", "menopause", "over40women", "womenover40", "fitover40",
+    "strengthtrainingover40", "midlifewomen", "hormonehealth",
+    # intimacy / libido / confidence
+    "lowlibido", "libido", "femalelibido", "womenslibido", "sexdrive", "intimacy",
+    "womenshealth", "selfconfidence",
+    # mobility / sedentary / longevity
+    "mobility", "stretching", "deskjob", "sedentarylifestyle", "longevity", "pilates",
+    "wallpilates", "homeworkout",
+]
+
+# --- Payback numbers (Nadia) ---
+USD_PER_1000_US_VIEWS = 6
+MIN_US_SHARE = 0.30
+
+# --- Sender ---
+SENDER_NAME = "Yulia"
+SENDER_EMAIL = "yulia@beachheadapps.com"
+SIGNATURE = "Yulia\nQuiver - pelvic floor exercises app"
+TIMEZONE = "Europe/Warsaw"   # send 8:00, report 9:00
+
+# --- Extra filters (Yulia, 17 Dec) ---
+MIN_CREATOR_AGE = 28          # judged from bio/captions; unclear -> allowed, flagged
+MAX_DAYS_SINCE_POST = 30
+ADULT_WORDS = ["onlyfans", "only fans", "fansly", "18+", "spicy", "linktr.ee/spicy", "nsfw", "of link"]
+PAUSE_DATES = []   # Yulia 17 Dec: send through holidays

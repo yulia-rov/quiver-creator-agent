@@ -1,0 +1,239 @@
+"""Quiver creator agent.
+  python main.py find    # night: find creators until DAILY_SEND_LIMIT, write emails to 'Agent queue'
+  python main.py send    # 08:00 Warsaw: send queued emails + due follow-ups, log to Creators
+  python main.py report  # 09:00 Warsaw: email report to yulia@
+Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
+import os, re, sys, time, random, datetime, json, traceback
+import config as C, tiktok, filters, crm, writer, gmail
+
+DRY = os.environ.get("DRY_RUN") == "1"
+MAX_CALLS = int(os.environ.get("MAX_API_CALLS", "40000"))   # safety cap per night
+STATS = "stats.json"
+
+
+def _yield(st):
+    """Expected passes per request, with optimism for tags we know little about."""
+    return (st["passes"] + 1) / (st["requests"] + 50)
+
+
+def find():
+    handles, emails = crm.known_handles_and_emails()
+    seen_before = crm.load_seen()
+    stats = crm.load_tag_stats()
+    for t in C.HASHTAGS:
+        stats.setdefault(t, {"requests": 0, "profiles": 0, "passes": 0, "replies": 0})
+    target = C.DAILY_SEND_LIMIT
+    ok, reasons, seen, rejected = [], {}, set(), []
+    rounds = 0
+    while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 6:
+        rounds += 1
+        # 1) best tags first; 2) tags with 0 passes after 1500 requests are skipped,
+        #    except a 10% exploration slot so new/forgotten tags still get a chance
+        ranked = sorted(C.HASHTAGS, key=lambda t: -_yield(stats[t]))
+        dead = [t for t in ranked if stats[t]["passes"] == 0 and stats[t]["requests"] > 1500]
+        live = [t for t in ranked if t not in dead]
+        explore = random.sample(dead, k=min(len(dead), max(1, len(live) // 10))) if dead else []
+        for tag in live + explore:
+            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                break
+            st = stats[tag]
+            c0 = tiktok.CALLS
+            try:
+                authors = tiktok.authors_for_hashtag(tag, pages=rounds * 2)
+            except Exception:
+                reasons["api error"] = reasons.get("api error", 0) + 1; continue
+            for h, stub in authors.items():
+                if h in seen or h in handles or h in seen_before or len(ok) >= target:
+                    continue
+                seen.add(h)
+                # 3) free precheck from the post's author data: skip the profile request
+                fc = stub.get("follower_count") or stub.get("followerCount")
+                if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
+                    reasons["followers"] = reasons.get("followers", 0) + 1
+                    rejected.append([h, str(datetime.date.today()), "followers"])
+                    continue
+                st["profiles"] += 1
+                try:
+                    p = tiktok.profile(h, uid=stub.get("uid"))
+                    good, why = filters.precheck(p)
+                    if good and p["email"] in emails:
+                        good, why = False, "email in CRM"
+                    if good:
+                        vids = tiktok.recent_videos(p["uid"])
+                        med = tiktok.median_views(vids)
+                        good, why = filters.full_check(p, med, vids)
+                    if good:
+                        a = writer.age_check(p, vids)
+                        if a.get("adult_content") or a.get("age") == "under28":
+                            good, why = False, "age/adult"
+                    if not good:
+                        k = why.split(" ")[0]
+                        reasons[k] = reasons.get(k, 0) + 1
+                        rejected.append([h, str(datetime.date.today()), why])
+                        continue
+                    p["median"], p["tag"] = med, tag
+                    p["subject"], p["body"] = writer.first_email(p, vids)
+                    ok.append(p)
+                    emails.add(p["email"])
+                    st["passes"] += 1
+                    print(f"PASS @{h} {p['followers']} med {int(med)} tag #{tag}")
+                except Exception:
+                    reasons["error"] = reasons.get("error", 0) + 1
+            st["requests"] += tiktok.CALLS - c0
+    if ok:
+        crm.add_to_queue(ok)
+    crm.add_seen(rejected)
+    crm.save_tag_stats(stats)
+    top = sorted(((t, v["passes"]) for t, v in stats.items() if v["passes"]), key=lambda x: -x[1])[:5]
+    crm.queue_ws().update("N1", [[json.dumps({"date": str(datetime.date.today()), "found": len(ok),
+               "profiles": len(seen), "api_calls": tiktok.CALLS, "reasons": reasons, "top_tags": top})]])
+    print(f"found {len(ok)} / checked {len(seen)} / calls {tiktok.CALLS}")
+
+
+def paused():
+    if os.environ.get("PAUSE") == "1":
+        return True
+    md = datetime.date.today().strftime("%m-%d")
+    for a, b in C.PAUSE_DATES:
+        if (a <= b and a <= md <= b) or (a > b and (md >= a or md <= b)):
+            return True
+    return False
+
+
+def send():
+    if paused():
+        print("paused"); return
+    rows = crm.queued_today()
+    gap = C.SEND_WINDOW_MIN * 60 / max(len(rows), 1)
+    sent = 0
+    for row_no, r in rows:
+        if sent and sent % 10 == 0 and gmail.bounces_since(24) / sent > C.BOUNCE_STOP_RATE:
+            print("bounce rate too high, stopping"); break
+        try:
+            tid = gmail.send(r[3], r[7], r[8], draft_only=DRY)
+            crm.mark_queue(row_no, "draft" if DRY else "sent", tid)
+            if not DRY:
+                crm.add_sent_to_crm(r)
+            sent += 1
+        except Exception:
+            crm.mark_queue(row_no, "error"); traceback.print_exc()
+        time.sleep(gap * random.uniform(0.6, 1.4))
+    followups()
+    print(f"sent {sent}")
+
+
+FOLLOWUP = ('Hey {first}, just checking my last message didn\'t get buried. '
+            'If the timing or the budget doesn\'t work, a quick "no" is totally fine!\n\nYulia')
+
+
+def followups():
+    """One follow-up, 4 days after first email, only if no reply. Uses the queue tab."""
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    due = (datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS)).isoformat()
+    todo = [(n + 1, r) for n, r in enumerate(rows) if n and r[0] == due and r[9] == "sent" and r[11]]
+    answered = gmail.replies([r[11] for _, r in todo])
+    for row_no, r in todo:
+        if r[11] in answered:
+            continue
+        first = (r[2] or r[1]).split()[0]
+        svc = gmail._svc().users()
+        import base64
+        from email.mime.text import MIMEText
+        m = MIMEText(FOLLOWUP.format(first=first), "plain", "utf-8")
+        m["to"], m["subject"] = r[3], "Re: " + r[7]
+        raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
+        body = {"raw": raw, "threadId": r[11]}
+        if DRY:
+            svc.drafts().create(userId="me", body={"message": body}).execute()
+        else:
+            svc.messages().send(userId="me", body=body).execute()
+        ws.update(f"J{row_no}", [["followed up"]])
+        if not DRY:
+            crm.update_creator(r[1], reminder=str(datetime.date.today()), note="follow-up sent by agent")
+        time.sleep(random.uniform(20, 60))
+
+
+CLASSIFY = """Classify this creator reply to a paid collab email. Return one word:
+YES (agrees / interested), PRICE (names a rate or asks budget), NO (declines), AGENCY (manager/agency/UGC rate card), QUESTION.
+Reply: {t}"""
+
+
+def classify(text):
+    m = writer.client.messages.create(model=writer.MODEL, max_tokens=5,
+        messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
+    return m.content[0].text.strip().split()[0].upper()
+
+
+def sync():
+    """Daily CRM sync from Gmail: replies, Yulia's sent answers, closing silent threads."""
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    today = datetime.date.today()
+    changes = []
+    for n, r in enumerate(rows):
+        if not n or not r[11] or r[9] in ("closed", "declined"):
+            continue
+        st = gmail.thread_state(r[11])
+        if st["creator_replied"] and r[9] in ("sent", "followed up"):
+            txt = gmail.last_reply_text(r[11])
+            kind = "NO" if re.search(r"\b(stop|unsubscribe|remove me|don'?t (email|contact))\b", txt, re.I) else classify(txt)
+            status = {"NO": "Declined"}.get(kind, "In talk")
+            crm.update_creator(r[1], status=status, note=f"{today}: replied ({kind})")
+            ws.update(f"J{n + 1}", [["declined" if kind == "NO" else "replied"]])
+            changes.append(f"{r[1]}: ответила ({kind}) → {status}")
+        elif st["yulia_replied_after"] and r[9] in ("replied", "reply drafted"):
+            crm.update_creator(r[1], note=f"{today}: Yulia replied")
+            ws.update(f"J{n + 1}", [["yulia replied"]])
+            changes.append(f"{r[1]}: вы ответили → отмечено в CRM")
+        elif r[9] == "followed up" and r[0] <= str(today - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS + 7)):
+            crm.update_creator(r[1], status="Closed", note=f"{today}: no reply after 1 reminder")
+            ws.update(f"J{n + 1}", [["closed"]])
+            changes.append(f"{r[1]}: нет ответа после фолоу-апа → Closed")
+    return changes
+
+
+def report():
+    changes = sync()
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()[1:]
+    today = str(datetime.date.today())
+    sent_today = [r for r in rows if r[0] == today and r[9] in ("sent", "draft")]
+    threads = [r[11] for r in rows if r[11]]
+    answered = gmail.replies(threads)
+    try:
+        st = json.loads(ws.acell("N1").value or "{}")
+    except Exception:
+        st = {}
+    by_tid = {r[11]: r for r in rows if r[11]}
+    lines = [f"Отчёт агента Quiver, {today}", "",
+             f"Отправлено сегодня: {len(sent_today)} из {C.DAILY_SEND_LIMIT}",
+             f"Проверено профилей за ночь: {st.get('profiles', '?')}, запросов API: {st.get('api_calls', '?')}"
+             f" (≈${st.get('api_calls', 0) * 12.99 / 1_500_000:.2f})",
+             f"Почему отсеяны: {st.get('reasons', {})}",
+             f"Лучшие хештеги (всего подходящих): {st.get('top_tags', [])}", "",
+             f"Ответы ({len(answered)}):"]
+    for t, snip in answered.items():
+        r = by_tid.get(t)
+        if not r:
+            continue
+        lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
+        if r[9] != "reply drafted":
+            try:
+                full = gmail.last_reply_text(t)
+                body = writer.reply_draft(r[1], r[5], r[4], full)
+                gmail.draft_reply(t, r[3], r[7], body)
+                n = next(i for i, x in enumerate(rows) if x is r) + 2
+                ws.update(f"J{n}", [["reply drafted"]])
+            except Exception:
+                traceback.print_exc()
+    lines += ["", "Изменения в CRM:"] + ([f"- {c}" for c in changes] or ["- нет"])
+    pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
+    lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
+    lines += ["", "Кому отправлено сегодня:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
+    lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики. Отправляете вы."]
+    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(answered)} ответов", "\n".join(lines))
+
+
+if __name__ == "__main__":
+    {"find": find, "send": send, "report": report}[sys.argv[1]]()

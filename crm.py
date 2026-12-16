@@ -1,0 +1,143 @@
+"""CRM = Google Sheet, tab Creators.
+Columns: A handle, B story, C followers, D median, E views/followers, F US%, G max price,
+H email, I mailbox, J status, K first email, L reminder, M her price, N notes."""
+import os, json, datetime
+import gspread
+from google.oauth2.service_account import Credentials
+
+SHEET_ID = os.environ.get("CRM_SHEET_ID", "1bl2mYzrt79GgzxzFsd4l4AyDdWYaH9c9iiWAS369-XU")
+TAB = "Creators"
+QUEUE_TAB = "Agent queue"
+
+
+def _client():
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    creds = Credentials.from_service_account_info(
+        info, scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    return gspread.authorize(creds).open_by_key(SHEET_ID)
+
+
+def known_handles_and_emails():
+    """Dedupe across ALL tabs that hold creators: Creators, Deals, Payments, Agent queue."""
+    sh = _client()
+    handles, emails = set(), set()
+    norm = lambda s: s.strip().lstrip("@").lower()
+    for tab, h_col, e_col in [("Creators", 0, 7), ("Deals", 0, None),
+                              ("Payments", 0, 5), (QUEUE_TAB, 1, 3)]:
+        try:
+            rows = sh.worksheet(tab).get_all_values()
+        except gspread.WorksheetNotFound:
+            continue
+        for r in rows:
+            if r and r[h_col].strip().startswith("@") or (tab == QUEUE_TAB and r and r[h_col]):
+                handles.add(norm(r[h_col]))
+            if e_col is not None and len(r) > e_col and "@" in r[e_col]:
+                emails.add(r[e_col].strip().lower())
+    return handles, emails
+
+
+def queue_ws():
+    sh = _client()
+    try:
+        return sh.worksheet(QUEUE_TAB)
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(QUEUE_TAB, rows=2000, cols=12)
+        ws.update("A1:L1", [["date", "handle", "name", "email", "followers", "median",
+                             "views/followers", "subject", "body", "status", "sent_at", "thread_id"]])
+        return ws
+
+
+def add_to_queue(items):
+    ws = queue_ws()
+    today = datetime.date.today().isoformat()
+    ws.append_rows([[today, "@" + i["handle"], i["name"], i["email"], i["followers"],
+                     int(i["median"]), round(i["median"] / i["followers"], 2),
+                     i["subject"], i["body"], "queued", "", ""] for i in items],
+                   value_input_option="RAW")
+
+
+def queued_today():
+    ws = queue_ws()
+    rows = ws.get_all_values()
+    today = datetime.date.today().isoformat()
+    return [(n + 1, r) for n, r in enumerate(rows) if n and r[0] == today and r[9] == "queued"]
+
+
+def mark_queue(row_no, status, thread_id=""):
+    now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    queue_ws().update(f"J{row_no}:L{row_no}", [[status, now, thread_id]])
+
+
+def add_sent_to_crm(r):
+    """r = queue row. Writes to the first empty row of Creators (explicit range, never A1)."""
+    ws = _client().worksheet(TAB)
+    next_row = len(ws.col_values(1)) + 1
+    today = datetime.date.today().isoformat()
+    remind = ""  # filled when the follow-up is actually sent
+    ws.update(f"A{next_row}:N{next_row}", [[
+        r[1], "", r[4], r[5], r[6], "", "", r[3], "yulia@beachheadapps.com",
+        "Sent", today, remind, "", "added by agent"]], value_input_option="USER_ENTERED")
+
+
+def creators_row(handle):
+    ws = _client().worksheet(TAB)
+    col = [c.strip().lower() for c in ws.col_values(1)]
+    h = "@" + handle.lstrip("@").lower()
+    return (ws, col.index(h) + 1) if h in col else (ws, None)
+
+
+def update_creator(handle, status=None, reminder=None, note=None):
+    """Update status (J), reminder date (L) and append to notes (N) for one creator."""
+    ws, row = creators_row(handle)
+    if not row:
+        return
+    if status:
+        ws.update(f"J{row}", [[status]])
+    if reminder:
+        ws.update(f"L{row}", [[reminder]])
+    if note:
+        old = ws.acell(f"N{row}").value or ""
+        ws.update(f"N{row}", [[(old + " | " if old else "") + note]])
+
+
+# ---- Learning memory: tag stats + profiles already checked ----
+TAGS_TAB, SEEN_TAB = "Agent tags", "Agent seen"
+
+
+def _tab(name, header):
+    sh = _client()
+    try:
+        return sh.worksheet(name)
+    except gspread.WorksheetNotFound:
+        ws = sh.add_worksheet(name, rows=5000, cols=len(header))
+        ws.update([header], "A1")
+        return ws
+
+
+def load_tag_stats():
+    ws = _tab(TAGS_TAB, ["tag", "requests", "profiles", "passes", "replies", "last_run"])
+    return {r[0]: {"requests": int(r[1] or 0), "profiles": int(r[2] or 0),
+                   "passes": int(r[3] or 0), "replies": int(r[4] or 0)}
+            for r in ws.get_all_values()[1:] if r and r[0]}
+
+
+def save_tag_stats(stats):
+    ws = _tab(TAGS_TAB, ["tag", "requests", "profiles", "passes", "replies", "last_run"])
+    today = datetime.date.today().isoformat()
+    rows = [[t, v["requests"], v["profiles"], v["passes"], v.get("replies", 0), today]
+            for t, v in sorted(stats.items(), key=lambda x: -x[1]["passes"])]
+    ws.batch_clear(["A2:F5000"])
+    if rows:
+        ws.update(rows, "A2")
+
+
+def load_seen(days=60):
+    """Handles rejected in the last N days -> skip without spending a request."""
+    ws = _tab(SEEN_TAB, ["handle", "date", "reason"])
+    cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    return {r[0] for r in ws.get_all_values()[1:] if r and len(r) > 1 and r[1] >= cutoff}
+
+
+def add_seen(items):
+    if items:
+        _tab(SEEN_TAB, ["handle", "date", "reason"]).append_rows(items, value_input_option="RAW")

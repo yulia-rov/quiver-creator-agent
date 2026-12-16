@@ -1,0 +1,111 @@
+"""TikTok data via Tokapi (RapidAPI). Endpoint paths are verified on the first test run;
+if the provider changes, only this file changes."""
+import os, re, time, statistics, requests
+import config as C
+
+HOST = os.environ.get("TOKAPI_HOST", "tokapi-mobile-version.p.rapidapi.com")
+KEY = os.environ["RAPIDAPI_KEY"]
+H = {"x-rapidapi-key": KEY, "x-rapidapi-host": HOST}
+# Paths are overridable via env so we can fix them without code changes after the test.
+P_HASHTAG = os.environ.get("TOKAPI_P_HASHTAG", "/v1/search/hashtag")        # ?keyword=
+P_TAG_POSTS = os.environ.get("TOKAPI_P_TAG_POSTS", "/v1/hashtag/posts/{id}")
+P_USER = os.environ.get("TOKAPI_P_USER", "/v1/user/{u}")            # u = uid (tested 17 Dec)
+P_USERNAME = "/v1/user/username/{u}"                                   # handle -> uid only
+P_USER_POSTS = os.environ.get("TOKAPI_P_USER_POSTS", "/v1/post/user/{id}/posts")
+P_SEARCH_POSTS = os.environ.get("TOKAPI_P_SEARCH_POSTS", "/v1/search/post")  # ?keyword=
+
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+CALLS = 0
+
+
+def _get(path, **params):
+    global CALLS
+    for attempt in range(3):
+        CALLS += 1
+        r = requests.get(f"https://{HOST}{path}", headers=H, params=params, timeout=30)
+        if r.status_code == 429:
+            time.sleep(5 * (attempt + 1)); continue
+        r.raise_for_status()
+        return r.json()
+    return {}
+
+
+def _authors_from_posts(data):
+    out = {}
+    for p in data.get("aweme_list") or data.get("data", {}).get("videos", []) or []:
+        a = p.get("author") or {}
+        u = a.get("unique_id") or a.get("uniqueId")
+        if u:
+            out[u.lower()] = a
+    return out
+
+
+def authors_for_hashtag(tag, pages=3):
+    """Return {handle: author_stub} for recent posts in a hashtag."""
+    found = {}
+    h = _get(P_HASHTAG, keyword=tag, count=1)
+    cid = None
+    for c in h.get("challenge_list", []) or []:
+        info = c.get("challenge_info") or c
+        if (info.get("cha_name") or "").lower() == tag.lower():
+            cid = info.get("cid"); break
+    cursor = 0
+    for _ in range(pages):
+        if cid:
+            d = _get(P_TAG_POSTS.format(id=cid), count=30, offset=cursor)
+        else:
+            d = _get(P_SEARCH_POSTS, keyword=tag, count=30, offset=cursor)
+        found.update(_authors_from_posts(d))
+        if not d.get("has_more"):
+            break
+        cursor = d.get("cursor", cursor + 30)
+    return found
+
+
+def uid_for(handle):
+    return _get(P_USERNAME.format(u=handle)).get("uid")
+
+
+def profile(handle, uid=None):
+    uid = uid or uid_for(handle)
+    d = _get(P_USER.format(u=uid), region="US")
+    u = d.get("user") or d.get("data", {}).get("user") or {}
+    bio = u.get("signature") or ""
+    emails = EMAIL_RE.findall(bio) or ([u["bio_email"]] if u.get("bio_email") else [])
+    return {
+        "handle": handle,
+        "uid": u.get("uid") or u.get("id") or uid,
+        "sec_uid": u.get("sec_uid") or u.get("secUid"),
+        "name": u.get("nickname") or handle,
+        "followers": u.get("follower_count") or u.get("followerCount") or 0,
+        "region": u.get("region") or "",
+        "language": u.get("language") or "",
+        "bio": bio,
+        "email": emails[0].strip(".").lower() if emails else None,
+        "verified": bool(u.get("verification_type")),
+    }
+
+
+def recent_videos(uid, count=20):
+    d = _get(P_USER_POSTS.format(id=uid), count=count, region="US", with_pinned_posts=1)
+    vids = []
+    now = time.time()
+    for p in d.get("aweme_list") or []:
+        st = p.get("statistics") or {}
+        vids.append({
+            "id": p.get("aweme_id"),
+            "desc": p.get("desc") or "",
+            "views": st.get("play_count") or 0,
+            "pinned": bool(p.get("is_top")),
+            "age_days": (now - (p.get("create_time") or now)) / 86400,
+            "url": p.get("share_url") or "",
+        })
+    return vids
+
+
+def median_views(vids):
+    pool = [v["views"] for v in vids if not v["pinned"] and v["age_days"] > C.MIN_VIDEO_AGE_DAYS]
+    pool = pool[: C.MEDIAN_VIDEOS]
+    if len(pool) < C.MEDIAN_VIDEOS:
+        return None
+    return statistics.median(pool)

@@ -1,0 +1,5 @@
+requests
+gspread>=6
+google-auth
+google-api-python-client
+anthropic
