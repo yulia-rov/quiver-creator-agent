@@ -2,6 +2,11 @@
 the model only writes the first name and ONE compliment sentence about a real video."""
 import os, json, anthropic
 
+
+def _txt(m):
+    return next(b.text for b in m.content if getattr(b, "type", "") == "text")
+
+
 MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
 client = anthropic.Anthropic()
 
@@ -42,7 +47,7 @@ def age_check(p, vids):
     caps = " | ".join(v["desc"][:150] for v in vids[:8])
     m = client.messages.create(model=MODEL, max_tokens=60, messages=[{"role": "user",
         "content": AGE_PROMPT.format(bio=p["bio"][:300], caps=caps)}])
-    t = m.content[0].text
+    t = _txt(m)
     return json.loads(t[t.find("{"): t.rfind("}") + 1])
 
 
@@ -52,7 +57,7 @@ def first_email(p, vids):
         model=MODEL, max_tokens=300,
         messages=[{"role": "user", "content": PROMPT.format(
             name=p["name"], handle=p["handle"], bio=p["bio"][:300], captions=caps)}])
-    text = msg.content[0].text
+    text = _txt(msg)
     data = json.loads(text[text.find("{"): text.rfind("}") + 1])
     return (SUBJECT.format(handle="@" + p["handle"]),
             BODY.format(first=data["first"].strip(), compliment=data["compliment"].strip()))
@@ -78,4 +83,4 @@ Return only the email body."""
 def reply_draft(handle, median, followers, reply):
     msg = client.messages.create(model=MODEL, max_tokens=500, messages=[{"role": "user",
           "content": NADIA.format(handle=handle, median=median, followers=followers, reply=reply)}])
-    return msg.content[0].text.strip()
+    return _txt(msg).strip()

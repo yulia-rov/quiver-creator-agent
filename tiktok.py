@@ -37,6 +37,8 @@ def _get(path, **params):
             time.sleep(3 * (attempt + 1)); continue
         if r.status_code in (401, 403):
             raise RuntimeError(f"Tokapi auth/plan error {r.status_code}: {r.text[:200]}")
+        if r.status_code >= 500 and attempt < 2:
+            time.sleep(2 * (attempt + 1)); continue
         r.raise_for_status()
         return r.json()
     return {}
@@ -98,21 +100,31 @@ def profile(handle, uid=None):
     }
 
 
-def recent_videos(uid, count=30):
-    d = _get(P_USER_POSTS.format(id=uid), count=count, region="US", with_pinned_posts=1)
-    vids = []
-    now = time.time()
-    for p in d.get("aweme_list") or []:
-        st = p.get("statistics") or {}
-        vids.append({
-            "id": p.get("aweme_id"),
-            "desc": p.get("desc") or "",
-            "views": st.get("play_count") or 0,
-            "pinned": bool(p.get("is_top")),
-            "age_days": (now - (p.get("create_time") or now)) / 86400,
-            "url": p.get("share_url") or "",
-        })
-    return vids
+def recent_videos(uid, count=30, pages=4):
+    vids, cursor, now = [], 0, time.time()
+    for _ in range(pages):
+        d = _get(P_USER_POSTS.format(id=uid), count=count, offset=cursor, max_cursor=cursor,
+                 region="US", with_pinned_posts=1)
+        for p in d.get("aweme_list") or []:
+            st = p.get("statistics") or {}
+            vids.append({
+                "id": p.get("aweme_id"),
+                "desc": p.get("desc") or "",
+                "views": st.get("play_count") or 0,
+                "pinned": bool(p.get("is_top")),
+                "age_days": (now - (p.get("create_time") or now)) / 86400,
+                "url": p.get("share_url") or "",
+            })
+        old_enough = [v for v in vids if not v["pinned"] and v["age_days"] > C.MIN_VIDEO_AGE_DAYS]
+        nxt = d.get("max_cursor") or d.get("cursor")
+        if len(old_enough) >= C.MEDIAN_VIDEOS or not d.get("has_more") or not nxt or nxt == cursor:
+            break
+        cursor = nxt
+    seen, out = set(), []
+    for v in vids:
+        if v["id"] not in seen:
+            seen.add(v["id"]); out.append(v)
+    return out
 
 
 def median_views(vids):

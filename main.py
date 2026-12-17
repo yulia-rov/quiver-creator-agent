@@ -8,6 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS', '4'))
 import config as C, tiktok, filters, crm, writer, gmail
 
+
+def _txt(m):
+    return next(b.text for b in m.content if getattr(b, "type", "") == "text")
+
+
 DRY = os.environ.get("DRY_RUN") == "1"
 MAX_CALLS = int(os.environ.get("MAX_API_CALLS", "40000"))   # safety cap per night
 STATS = "stats.json"
@@ -281,7 +286,7 @@ Reply: {t}"""
 def classify(text):
     m = writer.client.messages.create(model=writer.MODEL, max_tokens=5,
         messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
-    return m.content[0].text.strip().split()[0].upper()
+    return _txt(m).strip().split()[0].upper()
 
 
 def sync():
@@ -363,7 +368,7 @@ def diag():
             print(f"followers={p['followers']} region={p['region']!r} lang={p['language']!r} email={'yes' if p['email'] else 'no'} bio_len={len(p['bio'])}", flush=True)
             print("precheck:", filters.precheck(p), flush=True)
             vids = tiktok.recent_videos(p["uid"])
-            print(f"videos={len(vids)} pinned={sum(v['pinned'] for v in vids)} ages={[round(v['age_days']) for v in vids[:12]]}", flush=True)
+            print(f"videos={len(vids)} pinned={sum(v['pinned'] for v in vids)} ages={[round(v['age_days']) for v in vids[:40]]}", flush=True)
             print(f"views={[v['views'] for v in vids[:12]]}", flush=True)
             med = tiktok.median_views(vids)
             print("median:", med, flush=True)
