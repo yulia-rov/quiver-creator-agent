@@ -56,6 +56,11 @@ PAUSE_DATES = []   # Yulia 17 Dec: send through holidays
 
 # --- Account search (cheapest source: followers + bio come in the search result) ---
 USER_QUERIES = [
+    "postpartum journey", "mom life", "mama", "toddler mom", "new mom", "pregnancy",
+    "fit mom", "mom workout", "mom over 30", "40 and fabulous", "over 50", "menopause weight",
+    "hot flashes", "pelvic floor physio", "diastasis recti", "core restore", "c section",
+    "mom blogger", "busy mom", "homeschool mom", "military wife", "nurse mom", "teacher mom",
+    "wellness mom", "healthy mom", "yoga mom", "running mom", "lifting mom", "midlife women",
     "postpartum mom", "mom of 2", "mom of 3", "boy mom", "girl mom", "sahm", "working mom",
     "pelvic floor", "postpartum fitness", "mom fitness", "mom over 40", "perimenopause",
     "menopause", "women over 40", "midlife", "hormone health", "pilates mom", "wall pilates",

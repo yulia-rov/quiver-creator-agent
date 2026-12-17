@@ -16,12 +16,15 @@ P_SEARCH_POSTS = os.environ.get("TOKAPI_P_SEARCH_POSTS", "/v1/search/post")  # ?
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 CALLS = 0
+import threading
+_LOCK = threading.Lock()
 
 
 def _get(path, **params):
     global CALLS
     for attempt in range(3):
-        CALLS += 1
+        with _LOCK:
+            CALLS += 1
         t0 = time.time()
         try:
             r = requests.get(f"https://{HOST}{path}", headers=H, params=params, timeout=20)
@@ -95,7 +98,7 @@ def profile(handle, uid=None):
     }
 
 
-def recent_videos(uid, count=20):
+def recent_videos(uid, count=30):
     d = _get(P_USER_POSTS.format(id=uid), count=count, region="US", with_pinned_posts=1)
     vids = []
     now = time.time()

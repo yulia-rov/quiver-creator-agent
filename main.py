@@ -4,6 +4,8 @@
   python main.py report  # 09:00 Warsaw: email report to yulia@
 Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
 import os, re, sys, time, random, datetime, json, traceback
+from concurrent.futures import ThreadPoolExecutor
+THREADS = int(os.environ.get('THREADS', '4'))
 import config as C, tiktok, filters, crm, writer, gmail
 
 DRY = os.environ.get("DRY_RUN") == "1"
@@ -38,19 +40,11 @@ def find():
                 raise
             except Exception as e:
                 print("  search error", e, flush=True); continue
-            for p in users:
+            def check(p):
                 h = p["handle"]
-                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
-                    break
-                if h in seen or h in handles or h in seen_before:
-                    continue
-                seen.add(h)
-                # Search results may lack bio/followers: fetch the profile only when needed
                 fc = p["followers"]
                 if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
-                    reasons["followers"] = reasons.get("followers", 0) + 1
-                    rejected.append([h, str(datetime.date.today()), f"followers {fc}"])
-                    continue
+                    return p, False, f"followers {fc}", None, None
                 if not p["bio"] or not fc:
                     try:
                         full = tiktok.profile(h, uid=p["uid"])
@@ -59,27 +53,42 @@ def find():
                         raise
                     except Exception:
                         pass
-                good, why = filters.precheck(p)          # followers, email, agency, ugc, adult
+                good, why = filters.precheck(p)
                 if good and p["email"] in emails:
                     good, why = False, "email in CRM"
+                med = vids = None
                 if good:
                     try:
                         vids = tiktok.recent_videos(p["uid"])
                         med = tiktok.median_views(vids)
                         good, why = filters.full_check(p, med, vids)
                         if good:
-                            a = writer.age_check(p, vids)
-                            if a.get("adult_content") or a.get("age") == "under28":
+                            a_ = writer.age_check(p, vids)
+                            if a_.get("adult_content") or a_.get("age") == "under28":
                                 good, why = False, "age/adult"
                     except RuntimeError:
                         raise
-                    except Exception as e:
+                    except Exception:
                         good, why = False, "error"
+                return p, good, why, med, vids
+
+            fresh = []
+            for p in users:
+                h = p["handle"]
+                if h in seen or h in handles or h in seen_before:
+                    continue
+                seen.add(h); fresh.append(p)
+            with ThreadPoolExecutor(max_workers=THREADS) as pool:
+                results = list(pool.map(check, fresh))
+            for p, good, why, med, vids in results:
+                h = p["handle"]
                 if not good:
                     k = why.split(" ")[0]
                     reasons[k] = reasons.get(k, 0) + 1
                     rejected.append([h, str(datetime.date.today()), why])
                     continue
+                if len(ok) >= target:
+                    break
                 p["median"], p["tag"] = med, "search:" + q
                 p["subject"], p["body"] = writer.first_email(p, vids)
                 ok.append(p); emails.add(p["email"])
@@ -174,7 +183,7 @@ def send():
     if paused():
         print("paused"); return
     rows = crm.queued_today()
-    gap = C.SEND_WINDOW_MIN * 60 / max(len(rows), 1)
+    gap = 5 if DRY else C.SEND_WINDOW_MIN * 60 / max(len(rows), 1)
     sent = 0
     for row_no, r in rows:
         if sent and sent % 10 == 0 and gmail.bounces_since(24) / sent > C.BOUNCE_STOP_RATE:
