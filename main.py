@@ -70,7 +70,7 @@ def find(target=None):
         # ---- Phase 0: VIDEO search (authors of videos that currently get views) ----
         vq = C.VIDEO_QUERIES[:]
         random.shuffle(vq)
-        for page in range(3):
+        for page in range(5):
             for q in vq:
                 if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                     break
@@ -459,7 +459,8 @@ def morning():
         report()
         crm.set_flag("report", today)
     if fl.get("find") != today:
-        _top_up(time.time() + 45 * 60)  # max 45 min search (saves GitHub minutes)
+        # search until 60 are queued (stops as soon as 60 found); hard stop 14:30 Warsaw
+        _top_up(max(_at(14, 30).timestamp(), time.time() + 45 * 60))
         crm.set_flag("find", today)
         have = _today_count()
         if have < 30:
