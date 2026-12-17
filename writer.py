@@ -9,13 +9,13 @@ SUBJECT = "Collab {handle} x Quiver"
 
 BODY = """Hi {first},
 
-{compliment}
+{compliment} We're behind Quiver, a mobile app that works as a pocket pelvic floor coach: a personal 5-minute daily practice for a stronger core, better intimacy, and recovery after birth or through menopause.
 
-We're behind Quiver, a mobile app that works as a pocket pelvic floor coach: a personal 5-minute daily practice for a stronger core, better intimacy, and recovery after birth or through menopause.
+We're a tiny family company (my sister and I), and we'd love to do a paid collab. What would your rate be for one short video? We're planning a small series (3 videos over a month), so if you have a package price, that's welcome too.
 
-We'd love to do a short paid series with you - 3 videos in your own style. It doesn't need to be a big production, just you being you.
+It doesn't need to be a big production: your honest reaction is enough, and we can record the app demo for you.
 
-What would your rate be? And if the timing or budget doesn't work, a quick "no" is totally fine ❤️
+Asking upfront because we're small: if we can't afford you, we'd rather not waste your time \u2764\ufe0f
 
 Yulia
 Quiver - pelvic floor exercises app"""
@@ -27,8 +27,8 @@ Bio: {bio}
 Recent video captions (newest first):
 {captions}
 
-Return JSON: {{"first": "<first name, or '{handle}' if no clear first name>",
-"compliment": "<ONE warm, specific sentence (max 25 words) about one concrete video or theme above. No flattery cliches, no emojis, no hashtags. Never mention health conditions, fertility, IVF, pregnancy loss, weight, or anything private.>"}}"""
+Return JSON: {{"first": "<first name, or 'there' if no clear first name>",
+"compliment": "<ONE sentence in the form 'I loved your \"<video topic>\" video, <one concrete detail>!' (max 25 words) about one concrete video above. No flattery cliches, no emojis, no hashtags. Never mention health conditions, fertility, IVF, pregnancy loss, weight, or anything private.>"}}"""
 
 
 AGE_PROMPT = """From this TikTok creator's bio and captions, judge two things.
@@ -58,15 +58,17 @@ def first_email(p, vids):
             BODY.format(first=data["first"].strip(), compliment=data["compliment"].strip()))
 
 
-NADIA = """You are Yulia from Quiver (tiny family app company, two sisters). Draft a short reply email
-to a TikTok creator who answered our collab email. Rules (never break):
-- Our scale for creators their size: $25 upfront before filming + $25 per full 25,000 organic views on day 14, up to $500 per video.
-- Value check: expected views = median/3; value = expected views * US share * $6/1000 (assume US share 0.5 until we see a screenshot).
-  ratio = value / their per-video price. ratio>=1: say yes (once ask a small discount). 0.6-1: one counter at our max.
-  0.33-0.6: our max for fewer videos. <0.33: warm decline citing our stage, not their price, door open.
-- Before paying, ask for TikTok Analytics screenshots of the audience by country AND by age. We need US >= 30% and few viewers under 25.
+NADIA = """You are Yulia from Quiver (tiny family app company, my sister and I). Draft a short reply email
+to a TikTok creator who answered our collab email. Rules (Nadia Zueva's method, never break):
+- BASE price = creator median views (last 30 days, no pinned) x $2 per 1000 views; up to $5 per 1000 only for strong US audience.
+  US creators rarely accept $25; $50 base is acceptable only if median >= 10,000.
+- BONUS on top: +$25 per full 25,000 organic views counted on day 14, cap $500 total per video.
+- Their ask vs our ceiling (ceiling = base above): ask <= ceiling: say yes (once ask a small discount for a series or full prepayment).
+  ask up to 1.7x ceiling: offer our ceiling. ask up to 3x: our ceiling for fewer videos / lower base + bonus.
+  ask > 3x ceiling: one-sentence warm decline citing our stage (not their price), door open.
+- Max two negotiation rounds. Before any payment ask for TikTok Analytics screenshots: audience by country AND by age.
+- If they are a manager/agency or send a rate card/media kit: polite decline.
 - Never mention usage rights, Spark/paid ads, draft approval, CPI, PayPal fees, IVF or health details.
-- If they ask a question, answer it simply. If they are an agency/manager or send a UGC rate card: polite decline.
 - English, warm, under 120 words, sign "Yulia".
 Creator: @{handle}, median views {median}, followers {followers}.
 Their reply: {reply}

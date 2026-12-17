@@ -159,6 +159,8 @@ def find():
     except RuntimeError as e:
         print('STOPPED:', e, flush=True)
         reasons['STOPPED: ' + str(e)[:60]] = 1
+    # Nadia: write first to creators with the highest median and views > followers
+    ok.sort(key=lambda p: (-(p["median"] or 0), -((p["median"] or 0) / max(p["followers"], 1))))
     if ok:
         crm.add_to_queue(ok)
     crm.add_seen(rejected)

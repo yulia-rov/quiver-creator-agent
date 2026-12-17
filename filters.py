@@ -40,3 +40,11 @@ def full_check(p, med, vids):
     if text and ascii_share < 0.85:
         return False, "not English captions"
     return True, ""
+
+
+PAID_WORDS = ["#ad", "#sponsored", "#partner", "paid partnership", "#gifted", "ad |", "#collab"]
+
+
+def paid_partnerships(vids):
+    """How many of the last 10 captions look like brand deals (signals higher prices)."""
+    return sum(1 for v in vids[:10] if any(w in (v["desc"] or "").lower() for w in PAID_WORDS))
