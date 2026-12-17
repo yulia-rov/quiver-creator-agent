@@ -98,6 +98,7 @@ def find(target=None):
                     if len(ok) >= target:
                         break
                     p["median"], p["tag"] = med, "video:" + q
+                    p["paid"] = filters.paid_partnerships(vids)
                     p["subject"], p["body"] = writer.first_email(p, vids)
                     ok.append(p); emails.add(p["email"])
                     print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
@@ -133,6 +134,7 @@ def find(target=None):
                 if len(ok) >= target:
                     break
                 p["median"], p["tag"] = med, "search:" + q
+                p["paid"] = filters.paid_partnerships(vids)
                 p["subject"], p["body"] = writer.first_email(p, vids)
                 ok.append(p); emails.add(p["email"])
                 print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
@@ -191,6 +193,7 @@ def find(target=None):
                             rejected.append([h, str(datetime.date.today()), why])
                             continue
                         p["median"], p["tag"] = med, tag
+                        p["paid"] = filters.paid_partnerships(vids)
                         p["subject"], p["body"] = writer.first_email(p, vids)
                         ok.append(p)
                         emails.add(p["email"])
@@ -203,7 +206,8 @@ def find(target=None):
         print('STOPPED:', e, flush=True)
         reasons['STOPPED: ' + str(e)[:60]] = 1
     # Nadia: write first to creators with the highest median and views > followers
-    ok.sort(key=lambda p: (-(p["median"] or 0), -((p["median"] or 0) / max(p["followers"], 1))))
+    # many #ad/#sponsored posts = pricier creator -> send them last
+    ok.sort(key=lambda p: (p.get("paid", 0) >= 3, -(p["median"] or 0), -((p["median"] or 0) / max(p["followers"], 1))))
     if ok:
         crm.add_to_queue(ok)
     crm.add_seen(rejected)
@@ -244,6 +248,7 @@ def send():
         time.sleep(gap * random.uniform(0.6, 1.4))
     followups()
     print(f"sent {sent}")
+    return sent
 
 
 FOLLOWUP = ('Hey {first}, just checking my last message didn\'t get buried. '
@@ -418,6 +423,25 @@ def _top_up(deadline):
             traceback.print_exc()
 
 
+def _alert(subject, body):
+    try:
+        gmail.send_report("⚠️ Quiver agent: " + subject, body)
+    except Exception:
+        traceback.print_exc()
+
+
+def _guard(fn):
+    def run():
+        try:
+            fn()
+        except Exception:
+            _alert(f"ошибка в шаге {fn.__name__}", traceback.format_exc()[-3000:])
+            raise
+    run.__name__ = fn.__name__
+    return run
+
+
+@_guard
 def morning():
     """09:00 Warsaw report (yesterday's sends + overnight US replies), then search today's creators."""
     today = str(datetime.date.today())
@@ -429,8 +453,14 @@ def morning():
     if fl.get("find") != today:
         _top_up(max(_at(14, 40).timestamp(), time.time() + 60 * 60))
         crm.set_flag("find", today)
+        have = _today_count()
+        if have < 30:
+            _alert(f"найдено только {have} креаторов на сегодня",
+                   f"В очереди на сегодня {have} из {C.DAILY_SEND_LIMIT}. Отправка в 15:00 уйдёт этим {have}.\n"
+                   f"Причины отсева: {crm.load_stats().get('reasons', {})}")
 
 
+@_guard
 def afternoon():
     """15:00-16:00 Warsaw = 9-10 am New York: send today's first emails + follow-ups."""
     today = str(datetime.date.today())
@@ -439,8 +469,13 @@ def afternoon():
     if _today_count() < C.DAILY_SEND_LIMIT:
         _top_up(max(_at(14, 50).timestamp(), time.time() + 20 * 60))
     _sleep_until(_at(15))
-    send()
+    sent = send()
     crm.set_flag("send", today)
+    rows = crm.queue_ws().get_all_values()[1:]
+    names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows if r[0] == today and r[9] in ("sent", "draft")]
+    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем",
+                      f"Сегодня отправлено первых писем: {len(names)}\n\n" + "\n".join(names) +
+                      "\n\nОтветы и черновики ответов будут в отчёте завтра в 9:00.")
 
 
 if __name__ == "__main__":

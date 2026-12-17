@@ -67,8 +67,35 @@ def first_email(p, vids):
             name=p["name"], handle=p["handle"], bio=p["bio"][:300], captions=caps)}])
     text = _txt(msg)
     data = json.loads(text[text.find("{"): text.rfind("}") + 1])
+    compliment = check_compliment(data["compliment"].strip(), caps)
     return (SUBJECT.format(handle="@" + p["handle"]),
-            BODY.format(first=data["first"].strip(), compliment=data["compliment"].strip()))
+            BODY.format(first=data["first"].strip(), compliment=compliment))
+
+
+CHECK = """You review one compliment sentence for a cold collab email to a US TikTok creator (women 28+, moms, wellness).
+It must: be plain clear American English a 35-year-old understands; name a real topic from the captions below;
+have NO slang, memes, abbreviations or internet jargon (e.g. "mog", "slay", "ate", "pov", "fr"); no comments on
+body, weight, looks, health, pregnancy loss, fertility or kids' details; no hashtags; max 30 words;
+format: I loved your "<short topic>" video, <one specific warm detail>!
+Captions:
+{caps}
+Compliment: {c}
+If it already meets every rule, return {{"ok": true}}. Otherwise return {{"ok": false, "fixed": "<rewritten compliment>"}}.
+JSON only."""
+
+
+def check_compliment(c, caps):
+    try:
+        m = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
+                                   "content": CHECK.format(caps=caps, c=c)}])
+        t = _txt(m)
+        d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+        if not d.get("ok") and d.get("fixed"):
+            print(f"  compliment fixed: {c!r} -> {d['fixed']!r}", flush=True)
+            return d["fixed"].strip()
+    except Exception as e:
+        print("  compliment check failed:", e, flush=True)
+    return c
 
 
 NADIA = """You are Yulia from Quiver (tiny family app company, my sister and I). Draft a short reply email
