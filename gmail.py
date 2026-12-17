@@ -1,6 +1,8 @@
 """Gmail API for yulia@beachheadapps.com (OAuth refresh token stored as GitHub secret)."""
 import os, base64, datetime
 from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import html as htmllib
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 import config as C
@@ -14,8 +16,17 @@ def _svc():
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
 
 
+def _html(body):
+    h = htmllib.escape(body)
+    sig = "Quiver - pelvic floor exercises app"
+    h = h.replace(sig, f'<a href="{C.APP_LINK}">Quiver</a> - pelvic floor exercises app')
+    return '<div dir="ltr">' + h.replace("\n", "<br>") + "</div>"
+
+
 def _raw(to, subject, body):
-    m = MIMEText(body, "plain", "utf-8")
+    m = MIMEMultipart("alternative")
+    m.attach(MIMEText(body, "plain", "utf-8"))
+    m.attach(MIMEText(_html(body), "html", "utf-8"))
     m["to"], m["from"], m["subject"] = to, f"{C.SENDER_NAME} <{C.SENDER_EMAIL}>", subject
     return base64.urlsafe_b64encode(m.as_bytes()).decode()
 

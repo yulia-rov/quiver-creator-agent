@@ -80,3 +80,5 @@ VIDEO_QUERIES = [
     "desk job back pain", "posture exercises", "self care for moms", "mom burnout", "mom confidence",
     "weight loss after baby", "mom fitness journey", "home workout mom", "walking pad mom", "mom glow up",
 ]
+
+APP_LINK = "https://apps.apple.com/pl/app/quiver-pelvic-floor-exercises/id6756310613"
