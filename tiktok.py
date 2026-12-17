@@ -118,3 +118,23 @@ def median_views(vids):
     if len(pool) < C.MEDIAN_VIDEOS:
         return None
     return statistics.median(pool)
+
+
+P_SEARCH_USER = "/v1/search/user"
+
+
+def search_users(keyword, offset=0):
+    """One request -> ~10-20 accounts WITH followers + bio (no per-profile request needed)."""
+    d = _get(P_SEARCH_USER, keyword=keyword, count=20, offset=offset, region="US")
+    out = []
+    for it in d.get("user_list") or []:
+        u = it.get("user_info") or it.get("user") or it
+        h = (u.get("unique_id") or "").lower()
+        if not h:
+            continue
+        bio = u.get("signature") or ""
+        emails = EMAIL_RE.findall(bio)
+        out.append({"handle": h, "uid": u.get("uid"), "name": u.get("nickname") or h,
+                    "followers": u.get("follower_count") or 0, "region": u.get("region") or "",
+                    "bio": bio, "email": emails[0].strip(".").lower() if emails else None})
+    return out, bool(d.get("has_more")), d.get("cursor", offset + 20)

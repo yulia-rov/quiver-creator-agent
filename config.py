@@ -53,3 +53,11 @@ MIN_CREATOR_AGE = 28          # judged from bio/captions; unclear -> allowed, fl
 MAX_DAYS_SINCE_POST = 30
 ADULT_WORDS = ["onlyfans", "only fans", "fansly", "18+", "spicy", "linktr.ee/spicy", "nsfw", "of link"]
 PAUSE_DATES = []   # Yulia 17 Dec: send through holidays
+
+# --- Account search (cheapest source: followers + bio come in the search result) ---
+USER_QUERIES = [
+    "postpartum mom", "mom of 2", "mom of 3", "boy mom", "girl mom", "sahm", "working mom",
+    "pelvic floor", "postpartum fitness", "mom fitness", "mom over 40", "perimenopause",
+    "menopause", "women over 40", "midlife", "hormone health", "pilates mom", "wall pilates",
+    "mobility", "women's health", "intimacy coach", "self love mom", "lifestyle mom",
+]

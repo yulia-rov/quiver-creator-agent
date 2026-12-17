@@ -24,67 +24,118 @@ def find():
         stats.setdefault(t, {"requests": 0, "profiles": 0, "passes": 0, "replies": 0})
     target = C.DAILY_SEND_LIMIT
     ok, reasons, seen, rejected = [], {}, set(), []
-    rounds = 0
-    while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 6:
-        rounds += 1
-        # 1) best tags first; 2) tags with 0 passes after 1500 requests are skipped,
-        #    except a 10% exploration slot so new/forgotten tags still get a chance
-        ranked = sorted(C.HASHTAGS, key=lambda t: -_yield(stats[t]))
-        dead = [t for t in ranked if stats[t]["passes"] == 0 and stats[t]["requests"] > 1500]
-        live = [t for t in ranked if t not in dead]
-        explore = random.sample(dead, k=min(len(dead), max(1, len(live) // 10))) if dead else []
-        for tag in live + explore:
+    try:
+        # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
+        uq = C.USER_QUERIES[:]
+        random.shuffle(uq)
+        for q in uq:
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break
-            st = stats[tag]
-            c0 = tiktok.CALLS
-            print(f"#{tag} round {rounds}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
+            print(f"search '{q}': found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
             try:
-                authors = tiktok.authors_for_hashtag(tag, pages=rounds * 2)
+                users, _, _ = tiktok.search_users(q)
             except RuntimeError:
                 raise
-            except Exception:
-                reasons["api error"] = reasons.get("api error", 0) + 1; continue
-            for h, stub in authors.items():
-                if tiktok.CALLS >= MAX_CALLS:
+            except Exception as e:
+                print("  search error", e, flush=True); continue
+            for p in users:
+                h = p["handle"]
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                     break
-                if h in seen or h in handles or h in seen_before or len(ok) >= target:
+                if h in seen or h in handles or h in seen_before:
                     continue
                 seen.add(h)
-                # 3) free precheck from the post's author data: skip the profile request
-                fc = stub.get("follower_count") or stub.get("followerCount")
-                if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
-                    reasons["followers"] = reasons.get("followers", 0) + 1
-                    rejected.append([h, str(datetime.date.today()), "followers"])
-                    continue
-                st["profiles"] += 1
-                try:
-                    p = tiktok.profile(h, uid=stub.get("uid"))
-                    good, why = filters.precheck(p)
-                    if good and p["email"] in emails:
-                        good, why = False, "email in CRM"
-                    if good:
+                good, why = filters.precheck(p)          # free: followers, email, agency, ugc, adult
+                if good and p["email"] in emails:
+                    good, why = False, "email in CRM"
+                if good:
+                    try:
                         vids = tiktok.recent_videos(p["uid"])
                         med = tiktok.median_views(vids)
                         good, why = filters.full_check(p, med, vids)
-                    if good:
-                        a = writer.age_check(p, vids)
-                        if a.get("adult_content") or a.get("age") == "under28":
-                            good, why = False, "age/adult"
-                    if not good:
-                        k = why.split(" ")[0]
-                        reasons[k] = reasons.get(k, 0) + 1
-                        rejected.append([h, str(datetime.date.today()), why])
-                        continue
-                    p["median"], p["tag"] = med, tag
-                    p["subject"], p["body"] = writer.first_email(p, vids)
-                    ok.append(p)
-                    emails.add(p["email"])
-                    st["passes"] += 1
-                    print(f"PASS @{h} {p['followers']} med {int(med)} tag #{tag}")
+                        if good:
+                            a = writer.age_check(p, vids)
+                            if a.get("adult_content") or a.get("age") == "under28":
+                                good, why = False, "age/adult"
+                    except RuntimeError:
+                        raise
+                    except Exception as e:
+                        good, why = False, "error"
+                if not good:
+                    k = why.split(" ")[0]
+                    reasons[k] = reasons.get(k, 0) + 1
+                    rejected.append([h, str(datetime.date.today()), why])
+                    continue
+                p["median"], p["tag"] = med, "search:" + q
+                p["subject"], p["body"] = writer.first_email(p, vids)
+                ok.append(p); emails.add(p["email"])
+                print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
+
+        # ---- Phase 2: hashtags (only if still short) ----
+        rounds = 0
+        while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 6:
+            rounds += 1
+            # 1) best tags first; 2) tags with 0 passes after 1500 requests are skipped,
+            #    except a 10% exploration slot so new/forgotten tags still get a chance
+            ranked = sorted(C.HASHTAGS, key=lambda t: -_yield(stats[t]))
+            dead = [t for t in ranked if stats[t]["passes"] == 0 and stats[t]["requests"] > 1500]
+            live = [t for t in ranked if t not in dead]
+            explore = random.sample(dead, k=min(len(dead), max(1, len(live) // 10))) if dead else []
+            for tag in live + explore:
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                    break
+                st = stats[tag]
+                c0 = tiktok.CALLS
+                print(f"#{tag} round {rounds}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
+                try:
+                    authors = tiktok.authors_for_hashtag(tag, pages=rounds * 2)
+                except RuntimeError:
+                    raise
                 except Exception:
-                    reasons["error"] = reasons.get("error", 0) + 1
-            st["requests"] += tiktok.CALLS - c0
+                    reasons["api error"] = reasons.get("api error", 0) + 1; continue
+                for h, stub in authors.items():
+                    if tiktok.CALLS >= MAX_CALLS:
+                        break
+                    if h in seen or h in handles or h in seen_before or len(ok) >= target:
+                        continue
+                    seen.add(h)
+                    # 3) free precheck from the post's author data: skip the profile request
+                    fc = stub.get("follower_count") or stub.get("followerCount")
+                    if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
+                        reasons["followers"] = reasons.get("followers", 0) + 1
+                        rejected.append([h, str(datetime.date.today()), "followers"])
+                        continue
+                    st["profiles"] += 1
+                    try:
+                        p = tiktok.profile(h, uid=stub.get("uid"))
+                        good, why = filters.precheck(p)
+                        if good and p["email"] in emails:
+                            good, why = False, "email in CRM"
+                        if good:
+                            vids = tiktok.recent_videos(p["uid"])
+                            med = tiktok.median_views(vids)
+                            good, why = filters.full_check(p, med, vids)
+                        if good:
+                            a = writer.age_check(p, vids)
+                            if a.get("adult_content") or a.get("age") == "under28":
+                                good, why = False, "age/adult"
+                        if not good:
+                            k = why.split(" ")[0]
+                            reasons[k] = reasons.get(k, 0) + 1
+                            rejected.append([h, str(datetime.date.today()), why])
+                            continue
+                        p["median"], p["tag"] = med, tag
+                        p["subject"], p["body"] = writer.first_email(p, vids)
+                        ok.append(p)
+                        emails.add(p["email"])
+                        st["passes"] += 1
+                        print(f"PASS @{h} {p['followers']} med {int(med)} tag #{tag}")
+                    except Exception:
+                        reasons["error"] = reasons.get("error", 0) + 1
+                st["requests"] += tiktok.CALLS - c0
+    except RuntimeError as e:
+        print('STOPPED:', e, flush=True)
+        reasons['STOPPED: ' + str(e)[:60]] = 1
     if ok:
         crm.add_to_queue(ok)
     crm.add_seen(rejected)
