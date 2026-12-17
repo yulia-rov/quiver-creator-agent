@@ -36,10 +36,12 @@ Return JSON: {{"first": "<first name, or 'there' if no clear first name>",
 "compliment": "<ONE sentence in the form 'I loved your \"<video topic>\" video, <one concrete detail>!' (max 25 words) about one concrete video above. No flattery cliches, no emojis, no hashtags. Never mention health conditions, fertility, IVF, pregnancy loss, weight, or anything private.>"}}"""
 
 
-AGE_PROMPT = """From this TikTok creator's bio and captions, judge two things.
+AGE_PROMPT = """From this TikTok creator's name, bio and captions, judge three things.
+Name: {name}
 Bio: {bio}
 Captions: {caps}
-Return JSON {{"age": "under28" | "28plus" | "unclear", "adult_content": true|false}}.
+Return JSON {{"age": "under28" | "28plus" | "unclear", "adult_content": true|false, "creator": "woman" | "couple" | "man" | "unclear"}}.
+creator = who is on camera / runs the account: "woman" (mom, wife, she/her, female name), "couple" (husband and wife account), "man" (dad, husband-only, he/him, male name).
 under28 signals: student/school/college, ages 18-27 stated, 'gen z', 'young mom 2x'. 28plus: kids in school, 'over 30/40', perimenopause, menopause, decades of career."""
 
 
@@ -48,13 +50,13 @@ def age_check(p, vids):
         return _age_check(p, vids)
     except Exception as e:
         print("  age_check failed:", type(e).__name__, str(e)[:100], flush=True)
-        return {"age": "unclear", "adult_content": False}
+        return {"age": "unclear", "adult_content": False, "creator": "unclear"}
 
 
 def _age_check(p, vids):
     caps = " | ".join(v["desc"][:150] for v in vids[:8])
     m = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
-        "content": AGE_PROMPT.format(bio=p["bio"][:300], caps=caps)}])
+        "content": AGE_PROMPT.format(name=p.get("name", ""), bio=p["bio"][:300], caps=caps)}])
     t = _txt(m)
     return json.loads(t[t.find("{"): t.rfind("}") + 1])
 

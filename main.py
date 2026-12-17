@@ -57,6 +57,8 @@ def find(target=None):
                     a_ = writer.age_check(p, vids)
                     if a_.get("adult_content") or a_.get("age") == "under28":
                         good, why = False, "age/adult"
+                    elif a_.get("creator") not in ("woman", "couple"):
+                        good, why = False, f"not woman ({a_.get('creator')})"
             except RuntimeError:
                 raise
             except Exception as e:
@@ -187,6 +189,8 @@ def find(target=None):
                             a = writer.age_check(p, vids)
                             if a.get("adult_content") or a.get("age") == "under28":
                                 good, why = False, "age/adult"
+                            elif a.get("creator") not in ("woman", "couple"):
+                                good, why = False, f"not woman ({a.get('creator')})"
                         if not good:
                             k = why.split(" ")[0]
                             reasons[k] = reasons.get(k, 0) + 1
