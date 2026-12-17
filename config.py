@@ -81,4 +81,4 @@ VIDEO_QUERIES = [
     "weight loss after baby", "mom fitness journey", "home workout mom", "walking pad mom", "mom glow up",
 ]
 
-APP_LINK = "https://apps.apple.com/pl/app/quiver-pelvic-floor-exercises/id6756310613"
+APP_LINK = "https://apps.apple.com/us/app/quiver-pelvic-floor-exercises/id6756310613"
