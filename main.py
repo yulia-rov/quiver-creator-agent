@@ -451,11 +451,10 @@ def morning():
     today = str(datetime.date.today())
     fl = crm.get_flags()
     if fl.get("report") != today:
-        _sleep_until(_at(9))
         report()
         crm.set_flag("report", today)
     if fl.get("find") != today:
-        _top_up(max(_at(14, 40).timestamp(), time.time() + 60 * 60))
+        _top_up(time.time() + 45 * 60)  # max 45 min search (saves GitHub minutes)
         crm.set_flag("find", today)
         have = _today_count()
         if have < 30:
@@ -471,8 +470,7 @@ def afternoon():
     if crm.get_flags().get("send") == today:
         print("already sent today"); return
     if _today_count() < C.DAILY_SEND_LIMIT:
-        _top_up(max(_at(14, 50).timestamp(), time.time() + 20 * 60))
-    _sleep_until(_at(15))
+        _top_up(time.time() + 20 * 60)
     sent = send()
     crm.set_flag("send", today)
     rows = crm.queue_ws().get_all_values()[1:]
