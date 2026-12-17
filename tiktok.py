@@ -16,12 +16,15 @@ P_SEARCH_POSTS = os.environ.get("TOKAPI_P_SEARCH_POSTS", "/v1/search/post")  # ?
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 CALLS = 0
+DEADLINE = 0  # unix time; find stops after it
 import threading
 _LOCK = threading.Lock()
 
 
 def _get(path, **params):
     global CALLS
+    if DEADLINE and time.time() > DEADLINE:
+        raise RuntimeError("search deadline reached - sending what was found")
     for attempt in range(3):
         with _LOCK:
             CALLS += 1

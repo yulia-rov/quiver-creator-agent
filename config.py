@@ -2,7 +2,7 @@
 
 # --- Daily volume ---
 DAILY_SEND_LIMIT = int(__import__("os").environ.get("TARGET") or 60)   # first-email cap per day
-SEND_WINDOW_MIN = 120          # spread sends over ~2 hours (8:00-10:00 Berlin)
+SEND_WINDOW_MIN = 55           # spread sends 8:00-9:00 Warsaw, report right after
 BOUNCE_STOP_RATE = 0.03        # stop sending if >3% bounced
 FOLLOWUP_AFTER_DAYS = 4        # one follow-up only (Nadia rule)
 
@@ -82,3 +82,28 @@ VIDEO_QUERIES = [
 ]
 
 APP_LINK = "https://apps.apple.com/us/app/quiver-pelvic-floor-exercises/id6756310613"
+
+# more topical video queries (authors of videos that get views now)
+VIDEO_QUERIES += [
+    "postpartum anxiety", "postpartum hair loss", "postpartum outfit", "postpartum must haves", "4 months postpartum",
+    "6 months postpartum", "1 year postpartum", "postpartum mental health", "fourth trimester", "postpartum recovery tips",
+    "pregnancy after 30", "third trimester", "pregnancy workout", "birth story", "vbac",
+    "pelvic floor therapy", "pelvic floor physical therapy", "prolapse", "leaking when running", "core after baby",
+    "mummy tummy", "ab separation", "c section pouch", "c section scar", "tummy time mom",
+    "mom of 3", "mom of 4", "boy mom", "girl mom", "twin mom",
+    "toddler and baby routine", "stay at home mom routine", "night routine mom", "mom cleaning routine", "mom grocery haul",
+    "mom vlog", "day in my life mom", "realistic mom life", "mom humor", "motherhood is hard",
+    "millennial mom", "mom over 35", "mom over 40", "new mom over 30", "older mom",
+    "perimenopause belly", "perimenopause anxiety", "perimenopause sleep", "menopause weight gain", "menopause belly",
+    "hrt menopause", "hormone balance women", "pcos weight loss", "thyroid women", "cortisol belly",
+    "women strength training", "glute workout at home", "pilates reformer", "somatic workout", "lazy girl workout",
+    "low impact workout", "12 3 30 workout", "walking for weight loss", "hot girl walk", "cozy cardio",
+    "intimacy tips marriage", "married life humor", "husband and wife", "relationship after baby", "date night ideas",
+    "self care routine women", "that girl routine", "wellness routine", "healthy habits women", "5 minute workout",
+    "morning stretch", "yoga for beginners", "breathing exercises", "posture fix", "back pain relief",
+    "working mom morning", "corporate mom", "nurse mom", "teacher mom", "single mom life",
+    "mom weight loss journey", "fitness mom", "busy mom workout", "mom bod", "body after kids",
+    "gentle parenting", "homeschool mom", "farm mom", "military wife", "christian mom",
+    "40 and fabulous", "aging gracefully", "over 45 women", "50 year old woman", "midlife crisis women",
+]
+VIDEO_QUERIES = list(dict.fromkeys(VIDEO_QUERIES))

@@ -23,13 +23,13 @@ def _yield(st):
     return (st["passes"] + 1) / (st["requests"] + 50)
 
 
-def find():
+def find(target=None):
     handles, emails = crm.known_handles_and_emails()
     seen_before = crm.load_seen()
     stats = crm.load_tag_stats()
     for t in C.HASHTAGS:
         stats.setdefault(t, {"requests": 0, "profiles": 0, "passes": 0, "replies": 0})
-    target = C.DAILY_SEND_LIMIT
+    target = target or C.DAILY_SEND_LIMIT
     ok, reasons, seen, rejected = [], {}, set(), []
     def check(p):
         h = p["handle"]
@@ -378,5 +378,42 @@ def diag():
             traceback.print_exc()
 
 
+
+def _warsaw_now():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo(C.TIMEZONE))
+
+
+def daily():
+    """One scheduled run: find -> wait until 08:00 Warsaw -> send -> report. Safe to start twice."""
+    today = str(datetime.date.today())
+    if crm.load_stats().get("daily_done") == today:
+        print("daily already done today"); return
+    now = _warsaw_now()
+    send_at = now.replace(hour=8, minute=0, second=0, microsecond=0)
+    # stop searching 10 min before sending
+    # if GitHub started us late, still search up to 90 min, then send right away
+    tiktok.DEADLINE = max((send_at - datetime.timedelta(minutes=10)).timestamp(), time.time() + 90 * 60)
+    rows = crm.queue_ws().get_all_values()[1:]
+    have = sum(1 for r in rows if r[0] == today and r[9] in ("queued", "sent", "draft"))
+    need = C.DAILY_SEND_LIMIT - have
+    print(f"daily: already {have} for today, need {need}", flush=True)
+    if need > 0:
+        try:
+            find(need)
+        except Exception:
+            traceback.print_exc()
+    wait = (send_at - _warsaw_now()).total_seconds()
+    if wait > 0:
+        print(f"waiting {int(wait/60)} min until 08:00 Warsaw", flush=True)
+        time.sleep(wait)
+    try:
+        send()
+    except Exception:
+        traceback.print_exc()
+    report()
+    st = crm.load_stats(); st["daily_done"] = today; crm.save_stats(st)
+
+
 if __name__ == "__main__":
-    {"find": find, "send": send, "report": report, "diag": diag}[sys.argv[1]]()
+    {"find": find, "send": send, "report": report, "diag": diag, "daily": daily}[sys.argv[1]]()
