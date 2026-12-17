@@ -1,12 +1,14 @@
 name: quiver-agent
 on:
   schedule:
-    - cron: "17 3 * * *"  # daily: find -> wait -> send 08:00-09:00 Warsaw -> report
-    - cron: "47 4 * * *"  # backup start if GitHub skipped the first (exits if done)
+    - cron: "17 7 * * *"   # morning: report 09:00 Warsaw, then find today's creators
+    - cron: "47 7 * * *"   # backup for morning (skips what is done)
+    - cron: "17 13 * * *"  # afternoon: send 15:00-16:00 Warsaw (9-10 am New York)
+    - cron: "47 13 * * *"  # backup for afternoon
   workflow_dispatch:
     inputs:
       step:
-        description: "find / send / report / daily"
+        description: "find / send / report / morning / afternoon"
         required: true
         default: "find"
       max_calls:
@@ -43,6 +45,6 @@ jobs:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           case "$SCHED" in
-            "17 3 * * *"|"47 4 * * *") STEP=daily;; *) STEP="$STEP_IN";;
+            "17 7 * * *"|"47 7 * * *") STEP=morning;; "17 13 * * *"|"47 13 * * *") STEP=afternoon;; *) STEP="$STEP_IN";;
           esac
           python -u main.py "$STEP"
