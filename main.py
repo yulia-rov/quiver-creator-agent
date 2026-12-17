@@ -26,7 +26,76 @@ def find():
         stats.setdefault(t, {"requests": 0, "profiles": 0, "passes": 0, "replies": 0})
     target = C.DAILY_SEND_LIMIT
     ok, reasons, seen, rejected = [], {}, set(), []
+    def check(p):
+        h = p["handle"]
+        fc = p["followers"]
+        if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
+            return p, False, f"followers {fc}", None, None
+        if not p["bio"] or not fc:
+            try:
+                full = tiktok.profile(h, uid=p["uid"])
+                p.update({k: v for k, v in full.items() if v})
+            except RuntimeError:
+                raise
+            except Exception:
+                pass
+        good, why = filters.precheck(p)
+        if good and p["email"] in emails:
+            good, why = False, "email in CRM"
+        med = vids = None
+        if good:
+            try:
+                vids = tiktok.recent_videos(p["uid"])
+                med = tiktok.median_views(vids)
+                good, why = filters.full_check(p, med, vids)
+                if good:
+                    a_ = writer.age_check(p, vids)
+                    if a_.get("adult_content") or a_.get("age") == "under28":
+                        good, why = False, "age/adult"
+            except RuntimeError:
+                raise
+            except Exception:
+                good, why = False, "error"
+        return p, good, why, med, vids
+
     try:
+        # ---- Phase 0: VIDEO search (authors of videos that currently get views) ----
+        vq = C.VIDEO_QUERIES[:]
+        random.shuffle(vq)
+        for page in range(3):
+            for q in vq:
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                    break
+                print(f"video '{q}' p{page}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
+                try:
+                    users = tiktok.search_videos(q, offset=page * 30)
+                except RuntimeError:
+                    raise
+                except Exception as e:
+                    print("  video search error", e, flush=True); continue
+
+                fresh = []
+                for p in users:
+                    h = p["handle"]
+                    if h in seen or h in handles or h in seen_before:
+                        continue
+                    seen.add(h); fresh.append(p)
+                with ThreadPoolExecutor(max_workers=THREADS) as pool:
+                    results = list(pool.map(check, fresh))
+                for p, good, why, med, vids in results:
+                    h = p["handle"]
+                    if not good:
+                        k = why.split(" ")[0]
+                        reasons[k] = reasons.get(k, 0) + 1
+                        rejected.append([h, str(datetime.date.today()), why])
+                        continue
+                    if len(ok) >= target:
+                        break
+                    p["median"], p["tag"] = med, "video:" + q
+                    p["subject"], p["body"] = writer.first_email(p, vids)
+                    ok.append(p); emails.add(p["email"])
+                    print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
+
         # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
         uq = C.USER_QUERIES[:]
         random.shuffle(uq)
@@ -40,38 +109,6 @@ def find():
                 raise
             except Exception as e:
                 print("  search error", e, flush=True); continue
-            def check(p):
-                h = p["handle"]
-                fc = p["followers"]
-                if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
-                    return p, False, f"followers {fc}", None, None
-                if not p["bio"] or not fc:
-                    try:
-                        full = tiktok.profile(h, uid=p["uid"])
-                        p.update({k: v for k, v in full.items() if v})
-                    except RuntimeError:
-                        raise
-                    except Exception:
-                        pass
-                good, why = filters.precheck(p)
-                if good and p["email"] in emails:
-                    good, why = False, "email in CRM"
-                med = vids = None
-                if good:
-                    try:
-                        vids = tiktok.recent_videos(p["uid"])
-                        med = tiktok.median_views(vids)
-                        good, why = filters.full_check(p, med, vids)
-                        if good:
-                            a_ = writer.age_check(p, vids)
-                            if a_.get("adult_content") or a_.get("age") == "under28":
-                                good, why = False, "age/adult"
-                    except RuntimeError:
-                        raise
-                    except Exception:
-                        good, why = False, "error"
-                return p, good, why, med, vids
-
             fresh = []
             for p in users:
                 h = p["handle"]

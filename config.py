@@ -66,3 +66,17 @@ USER_QUERIES = [
     "menopause", "women over 40", "midlife", "hormone health", "pilates mom", "wall pilates",
     "mobility", "women's health", "intimacy coach", "self love mom", "lifestyle mom",
 ]
+
+# --- Video search (main source: authors whose videos get views now) ---
+VIDEO_QUERIES = [
+    "postpartum recovery", "postpartum body", "postpartum workout", "postpartum belly", "csection recovery",
+    "diastasis recti", "pelvic floor exercises", "pelvic floor after birth", "kegel exercises", "peeing when sneezing",
+    "bladder leaks", "mom of 2 day in my life", "mom of 3 routine", "sahm day in the life", "working mom routine",
+    "mom morning routine", "toddler mom life", "new mom tips", "first time mom", "mom body after baby",
+    "perimenopause symptoms", "perimenopause weight", "menopause symptoms", "hot flashes", "hormones over 40",
+    "women over 40 workout", "strength training over 40", "fit over 40 women", "midlife woman", "over 50 fitness women",
+    "low libido women", "libido after baby", "intimacy after baby", "sex after birth", "marriage after kids",
+    "wall pilates", "pilates at home", "core workout for moms", "mobility routine women", "stretching routine",
+    "desk job back pain", "posture exercises", "self care for moms", "mom burnout", "mom confidence",
+    "weight loss after baby", "mom fitness journey", "home workout mom", "walking pad mom", "mom glow up",
+]

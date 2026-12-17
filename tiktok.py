@@ -141,3 +141,23 @@ def search_users(keyword, offset=0):
                     "followers": u.get("follower_count") or 0, "region": u.get("region") or "",
                     "bio": bio, "email": emails[0].strip(".").lower() if emails else None})
     return out, bool(d.get("has_more")), d.get("cursor", offset + 20)
+
+
+def search_videos(keyword, offset=0):
+    """Authors of videos matching a keyword (TikTok video search) -> list of profile stubs."""
+    d = _get(P_SEARCH_POSTS, keyword=keyword, count=30, offset=offset, region="US")
+    items = d.get("aweme_list") or d.get("search_item_list") or d.get("data") or []
+    out, seen = [], set()
+    for it in items:
+        post = it.get("aweme_info") or it
+        a = post.get("author") or {}
+        h = (a.get("unique_id") or "").lower()
+        if not h or h in seen:
+            continue
+        seen.add(h)
+        bio = a.get("signature") or ""
+        em = EMAIL_RE.findall(bio)
+        out.append({"handle": h, "uid": a.get("uid"), "name": a.get("nickname") or h,
+                    "followers": a.get("follower_count") or 0, "region": a.get("region") or "",
+                    "bio": bio, "email": em[0].strip(".").lower() if em else None})
+    return out
