@@ -122,3 +122,23 @@ def reply_draft(handle, median, followers, reply):
     msg = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
           "content": NADIA.format(handle=handle, median=median, followers=followers, reply=reply)}])
     return _txt(msg).strip()
+
+
+QUERIES = """Quiver is an iOS pelvic floor app for US women 28+: postpartum recovery, perimenopause/menopause, core strength,
+bladder leaks, intimacy, moms, women's fitness and wellness after 30/40/50.
+We search TikTok videos to find small English-speaking women creators whose audience fits.
+Already used search phrases: {used}
+Give 40 NEW short TikTok search phrases (2-5 words, how real creators caption videos) that are different from the used ones
+and still reach this audience (life stages, routines, mom life, women's health, fitness, relationships, wellness niches).
+JSON array of strings only."""
+
+
+def more_queries(used):
+    try:
+        m = client.messages.create(model=MODEL, max_tokens=3000, messages=[{"role": "user",
+                                   "content": QUERIES.format(used=", ".join(used[-400:]))}])
+        t = _txt(m)
+        return [q.strip().lower() for q in json.loads(t[t.find("["): t.rfind("]") + 1]) if isinstance(q, str) and q.strip()]
+    except Exception as e:
+        print("  more_queries failed:", e, flush=True)
+        return []

@@ -66,6 +66,38 @@ def find(target=None):
         print(f"  CHECK @{h} f={p['followers']} email={'yes' if p.get('email') else 'no'} med={med} -> {'OK' if good else why}", flush=True)
         return p, good, why, med, vids
 
+    def _video(q, page):
+        print(f"video '{q}' p{page}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
+        try:
+            users = tiktok.search_videos(q, offset=page * 30)
+        except RuntimeError:
+            raise
+        except Exception as e:
+            print("  video search error", e, flush=True); return
+
+        fresh = []
+        for p in users:
+            h = p["handle"]
+            if h in seen or h in handles or h in seen_before:
+                continue
+            seen.add(h); fresh.append(p)
+        with ThreadPoolExecutor(max_workers=THREADS) as pool:
+            results = list(pool.map(check, fresh))
+        for p, good, why, med, vids in results:
+            h = p["handle"]
+            if not good:
+                k = why.split(" ")[0]
+                reasons[k] = reasons.get(k, 0) + 1
+                rejected.append([h, str(datetime.date.today()), why])
+                continue
+            if len(ok) >= target:
+                break
+            p["median"], p["tag"] = med, "video:" + q
+            p["paid"] = filters.paid_partnerships(vids)
+            p["subject"], p["body"] = writer.first_email(p, vids)
+            ok.append(p); emails.add(p["email"])
+            print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
+
     try:
         # ---- Phase 0: VIDEO search (authors of videos that currently get views) ----
         vq = C.VIDEO_QUERIES[:]
@@ -74,36 +106,7 @@ def find(target=None):
             for q in vq:
                 if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                     break
-                print(f"video '{q}' p{page}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
-                try:
-                    users = tiktok.search_videos(q, offset=page * 30)
-                except RuntimeError:
-                    raise
-                except Exception as e:
-                    print("  video search error", e, flush=True); continue
-
-                fresh = []
-                for p in users:
-                    h = p["handle"]
-                    if h in seen or h in handles or h in seen_before:
-                        continue
-                    seen.add(h); fresh.append(p)
-                with ThreadPoolExecutor(max_workers=THREADS) as pool:
-                    results = list(pool.map(check, fresh))
-                for p, good, why, med, vids in results:
-                    h = p["handle"]
-                    if not good:
-                        k = why.split(" ")[0]
-                        reasons[k] = reasons.get(k, 0) + 1
-                        rejected.append([h, str(datetime.date.today()), why])
-                        continue
-                    if len(ok) >= target:
-                        break
-                    p["median"], p["tag"] = med, "video:" + q
-                    p["paid"] = filters.paid_partnerships(vids)
-                    p["subject"], p["body"] = writer.first_email(p, vids)
-                    ok.append(p); emails.add(p["email"])
-                    print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
+                _video(q, page)
 
         # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
         uq = C.USER_QUERIES[:]
@@ -206,6 +209,21 @@ def find(target=None):
                     except Exception:
                         reasons["error"] = reasons.get("error", 0) + 1
                 st["requests"] += tiktok.CALLS - c0
+        # ---- Phase 3: still short -> Claude invents new relevant search phrases, repeat until 60 or deadline ----
+        used = set(C.VIDEO_QUERIES)
+        rounds = 0
+        while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 20:
+            rounds += 1
+            new_q = [q for q in writer.more_queries(sorted(used)) if q not in used]
+            if not new_q:
+                break
+            used.update(new_q)
+            print(f"phase 3 round {rounds}: {len(new_q)} new queries", flush=True)
+            for page in range(3):
+                for q in new_q:
+                    if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                        break
+                    _video(q, page)
     except RuntimeError as e:
         print('STOPPED:', e, flush=True)
         reasons['STOPPED: ' + str(e)[:60]] = 1
