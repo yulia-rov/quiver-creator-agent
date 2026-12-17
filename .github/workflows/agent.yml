@@ -10,6 +10,12 @@ on:
         description: "find / send / report"
         required: true
         default: "find"
+      max_calls:
+        description: "max TikTok API requests (test: 60)"
+        default: "40000"
+      target:
+        description: "how many creators to find (test: 3)"
+        default: "60"
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -23,6 +29,8 @@ jobs:
         env:
           SCHED: ${{ github.event.schedule }}
           STEP_IN: ${{ inputs.step }}
+          MAX_API_CALLS: ${{ inputs.max_calls || '40000' }}
+          TARGET: ${{ inputs.target || '60' }}
           DRY_RUN: ${{ vars.DRY_RUN }}
           PAUSE: ${{ vars.PAUSE }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
