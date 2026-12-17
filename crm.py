@@ -110,7 +110,7 @@ def _tab(name, header):
         return sh.worksheet(name)
     except gspread.WorksheetNotFound:
         ws = sh.add_worksheet(name, rows=5000, cols=len(header))
-        ws.update([header], "A1")
+        ws.update(values=[header], range_name="A1")
         return ws
 
 
@@ -128,7 +128,7 @@ def save_tag_stats(stats):
             for t, v in sorted(stats.items(), key=lambda x: -x[1]["passes"])]
     ws.batch_clear(["A2:F5000"])
     if rows:
-        ws.update(rows, "A2")
+        ws.update(values=rows, range_name="A2")
 
 
 def load_seen(days=60):
@@ -141,3 +141,14 @@ def load_seen(days=60):
 def add_seen(items):
     if items:
         _tab(SEEN_TAB, ["handle", "date", "reason"]).append_rows(items, value_input_option="RAW")
+
+
+def save_stats(d):
+    _tab("Agent stats", ["json"]).update(values=[[json.dumps(d)]], range_name="A2")
+
+
+def load_stats():
+    try:
+        return json.loads(_tab("Agent stats", ["json"]).acell("A2").value or "{}")
+    except Exception:
+        return {}

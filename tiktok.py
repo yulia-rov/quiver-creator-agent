@@ -22,9 +22,18 @@ def _get(path, **params):
     global CALLS
     for attempt in range(3):
         CALLS += 1
-        r = requests.get(f"https://{HOST}{path}", headers=H, params=params, timeout=30)
+        t0 = time.time()
+        try:
+            r = requests.get(f"https://{HOST}{path}", headers=H, params=params, timeout=20)
+        except requests.RequestException as e:
+            print(f"  API {path} error {e.__class__.__name__}", flush=True); continue
+        print(f"  API {path.split('/')[2]} {r.status_code} {time.time()-t0:.1f}s calls={CALLS}", flush=True)
         if r.status_code == 429:
-            time.sleep(5 * (attempt + 1)); continue
+            if "quota" in r.text.lower() or "exceeded" in r.text.lower():
+                raise RuntimeError("Tokapi monthly quota exceeded - upgrade plan")
+            time.sleep(3 * (attempt + 1)); continue
+        if r.status_code in (401, 403):
+            raise RuntimeError(f"Tokapi auth/plan error {r.status_code}: {r.text[:200]}")
         r.raise_for_status()
         return r.json()
     return {}

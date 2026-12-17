@@ -38,11 +38,16 @@ def find():
                 break
             st = stats[tag]
             c0 = tiktok.CALLS
+            print(f"#{tag} round {rounds}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
             try:
                 authors = tiktok.authors_for_hashtag(tag, pages=rounds * 2)
+            except RuntimeError:
+                raise
             except Exception:
                 reasons["api error"] = reasons.get("api error", 0) + 1; continue
             for h, stub in authors.items():
+                if tiktok.CALLS >= MAX_CALLS:
+                    break
                 if h in seen or h in handles or h in seen_before or len(ok) >= target:
                     continue
                 seen.add(h)
@@ -85,8 +90,8 @@ def find():
     crm.add_seen(rejected)
     crm.save_tag_stats(stats)
     top = sorted(((t, v["passes"]) for t, v in stats.items() if v["passes"]), key=lambda x: -x[1])[:5]
-    crm.queue_ws().update("N1", [[json.dumps({"date": str(datetime.date.today()), "found": len(ok),
-               "profiles": len(seen), "api_calls": tiktok.CALLS, "reasons": reasons, "top_tags": top})]])
+    crm.save_stats({"date": str(datetime.date.today()), "found": len(ok),
+               "profiles": len(seen), "api_calls": tiktok.CALLS, "reasons": reasons, "top_tags": top})
     print(f"found {len(ok)} / checked {len(seen)} / calls {tiktok.CALLS}")
 
 
@@ -201,10 +206,7 @@ def report():
     sent_today = [r for r in rows if r[0] == today and r[9] in ("sent", "draft")]
     threads = [r[11] for r in rows if r[11]]
     answered = gmail.replies(threads)
-    try:
-        st = json.loads(ws.acell("N1").value or "{}")
-    except Exception:
-        st = {}
+    st = crm.load_stats()
     by_tid = {r[11]: r for r in rows if r[11]}
     lines = [f"Отчёт агента Quiver, {today}", "",
              f"Отправлено сегодня: {len(sent_today)} из {C.DAILY_SEND_LIMIT}",
