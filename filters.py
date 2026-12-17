@@ -9,10 +9,10 @@ def _has(text, words):
 
 def precheck(p):
     """Cheap checks on profile only (before spending calls on videos)."""
-    if not p.get("email"):
-        return False, "no email"
     if not (C.FOLLOWERS_MIN <= p["followers"] <= C.FOLLOWERS_MAX):
         return False, f"followers {p['followers']}"
+    if not p.get("email"):
+        return False, "no email"
     if _has(p["bio"], C.AGENCY_WORDS) or _has(p["email"], C.BAD_EMAIL_DOMAINS):
         return False, "agency/mgmt"
     if _has(p["bio"], C.UGC_WORDS):

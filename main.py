@@ -45,7 +45,21 @@ def find():
                 if h in seen or h in handles or h in seen_before:
                     continue
                 seen.add(h)
-                good, why = filters.precheck(p)          # free: followers, email, agency, ugc, adult
+                # Search results may lack bio/followers: fetch the profile only when needed
+                fc = p["followers"]
+                if fc and not (C.FOLLOWERS_MIN <= fc <= C.FOLLOWERS_MAX):
+                    reasons["followers"] = reasons.get("followers", 0) + 1
+                    rejected.append([h, str(datetime.date.today()), f"followers {fc}"])
+                    continue
+                if not p["bio"] or not fc:
+                    try:
+                        full = tiktok.profile(h, uid=p["uid"])
+                        p.update({k: v for k, v in full.items() if v})
+                    except RuntimeError:
+                        raise
+                    except Exception:
+                        pass
+                good, why = filters.precheck(p)          # followers, email, agency, ugc, adult
                 if good and p["email"] in emails:
                     good, why = False, "email in CRM"
                 if good:
