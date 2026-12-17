@@ -243,12 +243,17 @@ def send():
             print("bounce rate too high, stopping"); break
         try:
             tid = gmail.send(r[3], r[7], r[8], draft_only=DRY)
-            crm.mark_queue(row_no, "draft" if DRY else "sent", tid)
-            if not DRY:
-                crm.add_sent_to_crm(r)
-            sent += 1
         except Exception:
             crm.mark_queue(row_no, "error"); traceback.print_exc()
+            time.sleep(gap); continue
+        sent += 1
+        crm.mark_queue(row_no, "draft" if DRY else "sent", tid)
+        if not DRY:
+            try:
+                crm.add_sent_to_crm(r)
+            except Exception:
+                traceback.print_exc()
+                gmail.send_report("⚠️ Quiver agent: CRM не обновилась", f"Письмо {r[1]} отправлено, но строку в Creators записать не удалось:\n" + traceback.format_exc()[-1500:])
         time.sleep(gap * random.uniform(0.6, 1.4))
     followups()
     print(f"sent {sent}")

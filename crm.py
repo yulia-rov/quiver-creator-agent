@@ -68,10 +68,16 @@ def mark_queue(row_no, status, thread_id=""):
     queue_ws().update(f"J{row_no}:L{row_no}", [[status, now, thread_id]])
 
 
+def _ensure_rows(ws, row):
+    if row > ws.row_count:
+        ws.add_rows(max(1000, row - ws.row_count))
+
+
 def add_sent_to_crm(r):
     """r = queue row. Writes to the first empty row of Creators (explicit range, never A1)."""
     ws = _client().worksheet(TAB)
     next_row = len(ws.col_values(1)) + 1
+    _ensure_rows(ws, next_row)
     today = datetime.date.today().isoformat()
     remind = ""  # filled when the follow-up is actually sent
     ws.update(f"A{next_row}:N{next_row}", [[
