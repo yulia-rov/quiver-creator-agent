@@ -54,8 +54,9 @@ def find():
                         good, why = False, "age/adult"
             except RuntimeError:
                 raise
-            except Exception:
-                good, why = False, "error"
+            except Exception as e:
+                good, why = False, f"error {type(e).__name__}: {str(e)[:150]}"
+        print(f"  CHECK @{h} f={p['followers']} email={'yes' if p.get('email') else 'no'} med={med} -> {'OK' if good else why}", flush=True)
         return p, good, why, med, vids
 
     try:
@@ -350,5 +351,27 @@ def report():
     gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(answered)} ответов", "\n".join(lines))
 
 
+DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]
+
+
+def diag():
+    import traceback
+    for h in DIAG:
+        print(f"\n===== @{h}", flush=True)
+        try:
+            p = tiktok.profile(h)
+            print(f"followers={p['followers']} region={p['region']!r} lang={p['language']!r} email={'yes' if p['email'] else 'no'} bio_len={len(p['bio'])}", flush=True)
+            print("precheck:", filters.precheck(p), flush=True)
+            vids = tiktok.recent_videos(p["uid"])
+            print(f"videos={len(vids)} pinned={sum(v['pinned'] for v in vids)} ages={[round(v['age_days']) for v in vids[:12]]}", flush=True)
+            print(f"views={[v['views'] for v in vids[:12]]}", flush=True)
+            med = tiktok.median_views(vids)
+            print("median:", med, flush=True)
+            print("full_check:", filters.full_check(p, med, vids), flush=True)
+            print("age_check:", writer.age_check(p, vids), flush=True)
+        except Exception:
+            traceback.print_exc()
+
+
 if __name__ == "__main__":
-    {"find": find, "send": send, "report": report}[sys.argv[1]]()
+    {"find": find, "send": send, "report": report, "diag": diag}[sys.argv[1]]()
