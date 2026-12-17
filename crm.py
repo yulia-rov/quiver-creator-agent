@@ -152,3 +152,15 @@ def load_stats():
         return json.loads(_tab("Agent stats", ["json"]).acell("A2").value or "{}")
     except Exception:
         return {}
+
+
+def get_flags():
+    try:
+        return json.loads(_tab("Agent stats", ["json"]).acell("A3").value or "{}")
+    except Exception:
+        return {}
+
+
+def set_flag(key, value):
+    f = get_flags(); f[key] = value
+    _tab("Agent stats", ["json"]).update(values=[[json.dumps(f)]], range_name="A3")

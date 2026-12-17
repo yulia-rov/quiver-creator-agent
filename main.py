@@ -322,24 +322,30 @@ def report():
     ws = crm.queue_ws()
     rows = ws.get_all_values()[1:]
     today = str(datetime.date.today())
-    sent_today = [r for r in rows if r[0] == today and r[9] in ("sent", "draft")]
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+    def _recent(r):
+        try:
+            return datetime.datetime.strptime(r[10], "%Y-%m-%d %H:%M UTC") >= since
+        except Exception:
+            return False
+    sent_today = [r for r in rows if len(r) > 10 and r[9] not in ("queued", "error") and _recent(r)]
     threads = [r[11] for r in rows if r[11]]
     answered = gmail.replies(threads)
     st = crm.load_stats()
     by_tid = {r[11]: r for r in rows if r[11]}
     lines = [f"Отчёт агента Quiver, {today}", "",
-             f"Отправлено сегодня: {len(sent_today)} из {C.DAILY_SEND_LIMIT}",
+             f"Отправлено за последние 24 часа: {len(sent_today)} из {C.DAILY_SEND_LIMIT}",
              f"Проверено профилей за ночь: {st.get('profiles', '?')}, запросов API: {st.get('api_calls', '?')}"
              f" (≈${st.get('api_calls', 0) * 12.99 / 1_500_000:.2f})",
              f"Почему отсеяны: {st.get('reasons', {})}",
              f"Лучшие хештеги (всего подходящих): {st.get('top_tags', [])}", "",
-             f"Ответы ({len(answered)}):"]
+             f"Новые ответы (всего ответили: {len(answered)}):"]
     for t, snip in answered.items():
         r = by_tid.get(t)
-        if not r:
+        if not r or r[9] == "reply drafted":
             continue
         lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
-        if r[9] != "reply drafted":
+        if True:
             try:
                 full = gmail.last_reply_text(t)
                 body = writer.reply_draft(r[1], r[5], r[4], full)
@@ -351,9 +357,9 @@ def report():
     lines += ["", "Изменения в CRM:"] + ([f"- {c}" for c in changes] or ["- нет"])
     pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
     lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
-    lines += ["", "Кому отправлено сегодня:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
+    lines += ["", "Кому отправлено за 24 часа:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
     lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики. Отправляете вы."]
-    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(answered)} ответов", "\n".join(lines))
+    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {sum(1 for t in answered if by_tid.get(t) and by_tid[t][9] != 'reply drafted')} новых ответов", "\n".join(lines))
 
 
 DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]
@@ -384,36 +390,58 @@ def _warsaw_now():
     return datetime.datetime.now(ZoneInfo(C.TIMEZONE))
 
 
-def daily():
-    """One scheduled run: find -> wait until 08:00 Warsaw -> send -> report. Safe to start twice."""
+def _at(hour, minute=0):
+    return _warsaw_now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def _sleep_until(t):
+    wait = (t - _warsaw_now()).total_seconds()
+    if wait > 0:
+        print(f"waiting {int(wait/60)} min until {t:%H:%M} Warsaw", flush=True)
+        time.sleep(wait)
+
+
+def _today_count():
     today = str(datetime.date.today())
-    if crm.load_stats().get("daily_done") == today:
-        print("daily already done today"); return
-    now = _warsaw_now()
-    send_at = now.replace(hour=8, minute=0, second=0, microsecond=0)
-    # stop searching 10 min before sending
-    # if GitHub started us late, still search up to 90 min, then send right away
-    tiktok.DEADLINE = max((send_at - datetime.timedelta(minutes=10)).timestamp(), time.time() + 90 * 60)
     rows = crm.queue_ws().get_all_values()[1:]
-    have = sum(1 for r in rows if r[0] == today and r[9] in ("queued", "sent", "draft"))
-    need = C.DAILY_SEND_LIMIT - have
-    print(f"daily: already {have} for today, need {need}", flush=True)
+    return sum(1 for r in rows if r[0] == today and r[9] in ("queued", "sent", "draft"))
+
+
+def _top_up(deadline):
+    tiktok.DEADLINE = deadline
+    need = C.DAILY_SEND_LIMIT - _today_count()
+    print(f"queue for today needs {need} more", flush=True)
     if need > 0:
         try:
             find(need)
         except Exception:
             traceback.print_exc()
-    wait = (send_at - _warsaw_now()).total_seconds()
-    if wait > 0:
-        print(f"waiting {int(wait/60)} min until 08:00 Warsaw", flush=True)
-        time.sleep(wait)
-    try:
-        send()
-    except Exception:
-        traceback.print_exc()
-    report()
-    st = crm.load_stats(); st["daily_done"] = today; crm.save_stats(st)
+
+
+def morning():
+    """09:00 Warsaw report (yesterday's sends + overnight US replies), then search today's creators."""
+    today = str(datetime.date.today())
+    fl = crm.get_flags()
+    if fl.get("report") != today:
+        _sleep_until(_at(9))
+        report()
+        crm.set_flag("report", today)
+    if fl.get("find") != today:
+        _top_up(max(_at(14, 40).timestamp(), time.time() + 60 * 60))
+        crm.set_flag("find", today)
+
+
+def afternoon():
+    """15:00-16:00 Warsaw = 9-10 am New York: send today's first emails + follow-ups."""
+    today = str(datetime.date.today())
+    if crm.get_flags().get("send") == today:
+        print("already sent today"); return
+    if _today_count() < C.DAILY_SEND_LIMIT:
+        _top_up(max(_at(14, 50).timestamp(), time.time() + 20 * 60))
+    _sleep_until(_at(15))
+    send()
+    crm.set_flag("send", today)
 
 
 if __name__ == "__main__":
-    {"find": find, "send": send, "report": report, "diag": diag, "daily": daily}[sys.argv[1]]()
+    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon}[sys.argv[1]]()

@@ -2,7 +2,7 @@
 
 # --- Daily volume ---
 DAILY_SEND_LIMIT = int(__import__("os").environ.get("TARGET") or 60)   # first-email cap per day
-SEND_WINDOW_MIN = 55           # spread sends 8:00-9:00 Warsaw, report right after
+SEND_WINDOW_MIN = 60           # spread sends 15:00-16:00 Warsaw (9-10 am New York)
 BOUNCE_STOP_RATE = 0.03        # stop sending if >3% bounced
 FOLLOWUP_AFTER_DAYS = 4        # one follow-up only (Nadia rule)
 
