@@ -44,8 +44,16 @@ under28 signals: student/school/college, ages 18-27 stated, 'gen z', 'young mom 
 
 
 def age_check(p, vids):
+    try:
+        return _age_check(p, vids)
+    except Exception as e:
+        print("  age_check failed:", type(e).__name__, str(e)[:100], flush=True)
+        return {"age": "unclear", "adult_content": False}
+
+
+def _age_check(p, vids):
     caps = " | ".join(v["desc"][:150] for v in vids[:8])
-    m = client.messages.create(model=MODEL, max_tokens=60, messages=[{"role": "user",
+    m = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
         "content": AGE_PROMPT.format(bio=p["bio"][:300], caps=caps)}])
     t = _txt(m)
     return json.loads(t[t.find("{"): t.rfind("}") + 1])
@@ -54,7 +62,7 @@ def age_check(p, vids):
 def first_email(p, vids):
     caps = "\n".join(f"- {v['desc'][:200]}" for v in vids[:5])
     msg = client.messages.create(
-        model=MODEL, max_tokens=300,
+        model=MODEL, max_tokens=2000,
         messages=[{"role": "user", "content": PROMPT.format(
             name=p["name"], handle=p["handle"], bio=p["bio"][:300], captions=caps)}])
     text = _txt(msg)
@@ -81,6 +89,6 @@ Return only the email body."""
 
 
 def reply_draft(handle, median, followers, reply):
-    msg = client.messages.create(model=MODEL, max_tokens=500, messages=[{"role": "user",
+    msg = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
           "content": NADIA.format(handle=handle, median=median, followers=followers, reply=reply)}])
     return _txt(msg).strip()

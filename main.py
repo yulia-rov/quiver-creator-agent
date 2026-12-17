@@ -284,7 +284,7 @@ Reply: {t}"""
 
 
 def classify(text):
-    m = writer.client.messages.create(model=writer.MODEL, max_tokens=5,
+    m = writer.client.messages.create(model=writer.MODEL, max_tokens=2000,
         messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
     return _txt(m).strip().split()[0].upper()
 
