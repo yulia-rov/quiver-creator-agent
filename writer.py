@@ -40,9 +40,10 @@ AGE_PROMPT = """From this TikTok creator's name, bio and captions, judge three t
 Name: {name}
 Bio: {bio}
 Captions: {caps}
-Return JSON {{"age": "under28" | "28plus" | "unclear", "adult_content": true|false, "creator": "woman" | "couple" | "man" | "unclear"}}.
+Return JSON {{"age": "under28" | "28plus" | "unclear", "adult_content": true|false, "creator": "woman" | "couple" | "man" | "child" | "unclear"}}.
+"child" = account presented as the baby/child itself (e.g. title "Baby Mihla", written in the kid's voice). Family accounts run by a mom (kids, triplets, family life) = "woman".
 creator = who is on camera / runs the account: "woman" (mom, wife, she/her, female name), "couple" (husband and wife account), "man" (dad, husband-only, he/him, male name).
-under28 signals: student/school/college, ages 18-27 stated, 'gen z', 'young mom 2x'. 28plus: kids in school, 'over 30/40', perimenopause, menopause, decades of career."""
+under28 signals: student/school/college/dorm/prom, ages 18-27 stated, 'gen z', 'young mom', 'teen mom', 21st/25th birthday, dating/single-girl life with no kids or career, roommates, first apartment, sorority. If it reads like a young single woman in her early 20s, answer under28. 28plus: kids in school, 'over 30/40', perimenopause, menopause, decades of career."""
 
 
 def age_check(p, vids):
