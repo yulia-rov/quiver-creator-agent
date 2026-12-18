@@ -55,12 +55,11 @@ def replies(thread_ids):
             continue
         th = s.threads().get(userId="me", id=t, format="metadata",
                              metadataHeaders=["From"]).execute()
-        msgs = th.get("messages", [])
-        if len(msgs) > 1:
-            last = msgs[-1]
-            frm = next((h["value"] for h in last["payload"]["headers"] if h["name"] == "From"), "")
-            if C.SENDER_EMAIL not in frm:
-                out[t] = last.get("snippet", "")
+        msgs = [m for m in th.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
+        theirs = [m for m in msgs if "SENT" not in m.get("labelIds", []) and C.SENDER_EMAIL.lower() not in
+                  next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "").lower()]
+        if theirs:
+            out[t] = theirs[-1].get("snippet", "")
     return out
 
 
@@ -98,7 +97,16 @@ def thread_state(thread_id):
         if "DRAFT" in m.get("labelIds", []):
             continue
         f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
-        froms.append("me" if C.SENDER_EMAIL in f else "them")
+        mine = "SENT" in m.get("labelIds", []) or C.SENDER_EMAIL.lower() in f.lower()
+        froms.append("me" if mine else "them")
     creator = "them" in froms
     yulia_after = creator and froms[-1] == "me" and froms.index("them") < len(froms) - 1
     return {"creator_replied": creator, "yulia_replied_after": yulia_after, "n": len(froms)}
+
+
+def find_sent_thread(to, subject):
+    """Thread id of our sent email to this address (used when the id was not saved)."""
+    q = f'in:sent to:{to} subject:"{subject}"'
+    r = _svc().users().messages().list(userId="me", q=q, maxResults=1).execute()
+    msgs = r.get("messages") or []
+    return msgs[0]["threadId"] if msgs else ""

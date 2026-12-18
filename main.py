@@ -318,7 +318,11 @@ Reply: {t}"""
 def classify(text):
     m = writer.client.messages.create(model=writer.MODEL, max_tokens=2000,
         messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
-    return _txt(m).strip().split()[0].upper()
+    w = re.sub(r"[^A-Z]", " ", _txt(m).upper()).split()
+    for k in ("YES", "PRICE", "NO", "AGENCY", "QUESTION"):
+        if k in w:
+            return k
+    return "QUESTION"
 
 
 def sync():
@@ -328,7 +332,15 @@ def sync():
     today = datetime.date.today()
     changes = []
     for n, r in enumerate(rows):
-        if not n or not r[11] or r[9] in ("closed", "declined"):
+        if n and len(r) > 11 and not r[11] and r[9] in ("sent", "error", "followed up"):
+            try:
+                tid = gmail.find_sent_thread(r[3], r[7])
+                if tid:
+                    ws.update(f"J{n + 1}:L{n + 1}", [["sent", r[10], tid]])
+                    r[9], r[11] = "sent", tid
+            except Exception:
+                traceback.print_exc()
+        if not n or len(r) < 12 or not r[11] or r[9] in ("closed", "declined"):
             continue
         st = gmail.thread_state(r[11])
         if st["creator_replied"] and r[9] in ("sent", "followed up"):
