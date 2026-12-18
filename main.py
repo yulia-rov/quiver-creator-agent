@@ -287,17 +287,22 @@ def followups():
     ws = crm.queue_ws()
     rows = ws.get_all_values()
     due = (datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS)).isoformat()
-    todo = [(n + 1, r) for n, r in enumerate(rows) if n and r[0] == due and r[9] == "sent" and r[11]]
+    # <= due: if a day was missed, the follow-up still goes out (only once: status becomes "followed up")
+    todo = [(n + 1, r) for n, r in enumerate(rows) if n and len(r) > 11 and r[0] <= due and r[9] == "sent" and r[11]]
     answered = gmail.replies([r[11] for _, r in todo])
     for row_no, r in todo:
         if r[11] in answered:
             continue
-        first = (r[2] or r[1]).split()[0]
+        hi = re.match(r"Hi ([^,\n]+),", r[8] or "")
+        first = hi.group(1).strip() if hi else "there"   # same name as in the first email
         svc = gmail._svc().users()
         import base64
         from email.mime.text import MIMEText
         m = MIMEText(FOLLOWUP.format(first=first), "plain", "utf-8")
         m["to"], m["subject"] = r[3], "Re: " + r[7]
+        mid = gmail.first_message_id(r[11])
+        if mid:  # so the creator sees it in the same conversation
+            m["In-Reply-To"] = m["References"] = mid
         raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
         body = {"raw": raw, "threadId": r[11]}
         if DRY:

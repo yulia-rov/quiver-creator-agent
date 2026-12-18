@@ -69,7 +69,8 @@ def send_report(subject, body):
 
 def last_reply_text(thread_id):
     th = _svc().users().threads().get(userId="me", id=thread_id, format="full").execute()
-    msg = th["messages"][-1]
+    theirs = [x for x in th["messages"] if not ({"SENT", "DRAFT"} & set(x.get("labelIds", [])))]
+    msg = (theirs or th["messages"])[-1]
     def walk(part):
         if part.get("mimeType") == "text/plain" and part.get("body", {}).get("data"):
             return base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", "ignore")
@@ -110,3 +111,12 @@ def find_sent_thread(to, subject):
     r = _svc().users().messages().list(userId="me", q=q, maxResults=1).execute()
     msgs = r.get("messages") or []
     return msgs[0]["threadId"] if msgs else ""
+
+
+def first_message_id(thread_id):
+    th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata",
+                                      metadataHeaders=["Message-ID", "Message-Id"]).execute()
+    for h in th["messages"][0]["payload"]["headers"]:
+        if h["name"].lower() == "message-id":
+            return h["value"]
+    return ""
