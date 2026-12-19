@@ -57,10 +57,10 @@ def add_to_queue(items):
 
 
 def queued_today():
+    """All rows still waiting to be sent (today's and any left over from days when sending failed)."""
     ws = queue_ws()
     rows = ws.get_all_values()
-    today = datetime.date.today().isoformat()
-    return [(n + 1, r) for n, r in enumerate(rows) if n and r[0] == today and r[9] == "queued"]
+    return [(n + 1, r) for n, r in enumerate(rows) if n and len(r) > 9 and r[9] == "queued"]
 
 
 def mark_queue(row_no, status, thread_id=""):

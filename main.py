@@ -454,9 +454,11 @@ def _sleep_until(t):
 
 
 def _today_count():
+    """Today's sent/queued + leftovers from earlier days still waiting (so one day never exceeds the limit)."""
     today = str(datetime.date.today())
     rows = crm.queue_ws().get_all_values()[1:]
-    return sum(1 for r in rows if r[0] == today and r[9] in ("queued", "sent", "draft"))
+    return sum(1 for r in rows if len(r) > 9 and ((r[0] == today and r[9] in ("queued", "sent", "draft"))
+                                                    or (r[0] < today and r[9] == "queued")))
 
 
 def _top_up(deadline):
@@ -516,12 +518,16 @@ def afternoon():
     today = str(datetime.date.today())
     if crm.get_flags().get("send") == today:
         print("already sent today"); return
-    if _today_count() < C.DAILY_SEND_LIMIT:
-        _top_up(time.time() + 20 * 60)
+    have = _today_count()
+    if have < C.DAILY_SEND_LIMIT:
+        # morning search failed or fell short: search longer if far below the target
+        _top_up(time.time() + (60 if have < 30 else 20) * 60)
     sent = send()
     crm.set_flag("send", today)
     rows = crm.queue_ws().get_all_values()[1:]
-    names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows if r[0] == today and r[9] in ("sent", "draft")]
+    utc_today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
+             if len(r) > 10 and r[9] in ("sent", "draft") and r[10].startswith(utc_today)]
     gmail.send_report(f"Quiver agent: отправлено {len(names)} писем",
                       f"Сегодня отправлено первых писем: {len(names)}\n\n" + "\n".join(names) +
                       "\n\nОтветы и черновики ответов будут в отчёте завтра в 9:00.")
