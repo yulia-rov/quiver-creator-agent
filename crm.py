@@ -170,3 +170,28 @@ def get_flags():
 def set_flag(key, value):
     f = get_flags(); f[key] = value
     _tab("Agent stats", ["json"]).update(values=[[json.dumps(f)]], range_name="A3")
+
+
+# --- Google Sheets limit: 60 writes/min. On 429 wait and retry instead of crashing. ---
+import time as _time
+from gspread.exceptions import APIError as _APIError
+_orig_update = gspread.Worksheet.update
+_orig_append = gspread.Worksheet.append_rows
+
+
+def _with_retry(fn):
+    def wrapped(*a, **k):
+        for i in range(6):
+            try:
+                out = fn(*a, **k)
+                _time.sleep(1.1)  # stay under 60 writes/minute
+                return out
+            except _APIError as e:
+                if "429" in str(e) and i < 5:
+                    _time.sleep(30 * (i + 1)); continue
+                raise
+    return wrapped
+
+
+gspread.Worksheet.update = _with_retry(_orig_update)
+gspread.Worksheet.append_rows = _with_retry(_orig_append)

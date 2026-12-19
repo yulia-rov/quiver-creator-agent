@@ -347,7 +347,10 @@ def sync():
                 traceback.print_exc()
         if not n or len(r) < 12 or not r[11] or r[9] in ("closed", "declined"):
             continue
-        st = gmail.thread_state(r[11])
+        try:
+            st = gmail.thread_state(r[11])
+        except Exception:
+            traceback.print_exc(); continue
         if st["creator_replied"] and r[9] in ("sent", "followed up"):
             txt = gmail.last_reply_text(r[11])
             kind = "NO" if re.search(r"\b(stop|unsubscribe|remove me|don'?t (email|contact))\b", txt, re.I) else classify(txt)
@@ -491,8 +494,11 @@ def morning():
     today = str(datetime.date.today())
     fl = crm.get_flags()
     if fl.get("report") != today:
-        report()
-        crm.set_flag("report", today)
+        try:
+            report()
+            crm.set_flag("report", today)
+        except Exception:
+            _alert("утренний отчёт не собрался", traceback.format_exc()[-3000:])
     if fl.get("find") != today:
         # search until 60 are queued (stops as soon as 60 found); hard stop 14:30 Warsaw
         _top_up(max(_at(14, 30).timestamp(), time.time() + 45 * 60))
