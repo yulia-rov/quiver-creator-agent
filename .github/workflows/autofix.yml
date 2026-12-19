@@ -1,0 +1,70 @@
+name: autofix
+on:
+  workflow_run:
+    workflows: [quiver-agent]
+    types: [completed]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: autofix
+  cancel-in-progress: false
+jobs:
+  fix:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FAILED_RUN: ${{ github.event.workflow_run.id }}
+      RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+      GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+      GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 50}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - name: limit to 2 fixes per day
+        id: limit
+        run: |
+          n=$(git log --since="24 hours ago" --grep="^autofix:" --oneline | wc -l)
+          echo "count=$n" >> $GITHUB_OUTPUT
+          gh run view "$FAILED_RUN" --log-failed > failed.log 2>&1 || gh run view "$FAILED_RUN" --log > failed.log 2>&1 || true
+          tail -c 20000 failed.log > failed_tail.log
+      - name: too many fixes today -> only alert
+        if: steps.limit.outputs.count >= 2
+        run: |
+          printf "Агент упал снова, а лимит автоисправлений на сутки (2) исчерпан. Нужна помощь Claude в чате.\n\nЛог:\n" > summary.md
+          tail -c 4000 failed_tail.log >> summary.md
+          python notify.py "⚠️ Quiver agent: сбой, автоисправление на паузе" summary.md
+      - name: Claude fixes the code
+        if: steps.limit.outputs.count < 2
+        uses: anthropics/claude-code-base-action@beta
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_args: '--max-turns 60 --allowedTools "Bash,Read,Edit,Write,Glob,Grep"'
+          prompt: |
+            You are QA + developer for the Quiver creator agent in this repo (Python: main.py, crm.py, gmail.py, tiktok.py, writer.py, filters.py, config.py).
+            The workflow run ${{ github.event.workflow_run.id }} of "quiver-agent" FAILED. Its failed log is in failed_tail.log (read it first).
+            Your job:
+            1. Find the root cause from the traceback.
+            2. If the cause is external and not fixable in code (expired/invalid key or token, quota/plan ended, payment, API down >1h):
+               do NOT change code. Write summary.md in Russian: what failed, why, and exactly what Yulia must do. Stop.
+            3. Otherwise fix the code minimally. NEVER change: the email template/BODY text, the creator filter rules and numbers in config.py,
+               Nadia's negotiation rules, schedules, secrets, the workflow files. Never send emails or messages yourself.
+            4. Verify: `python -m py_compile *.py`, then reproduce the failing path with a small mock test (no real API calls) and make sure it passes.
+            5. Commit with message starting "autofix: " and push to main (git config user.name "quiver-autofix"; user.email "autofix@users.noreply.github.com").
+            6. Re-run the failed step on the new code: find which step failed in the log (morning / afternoon / find / send / report)
+               and run: gh workflow run agent.yml -f step=<that step>
+            7. Write summary.md in Russian, short: what broke, the cause, what you changed (files), how you tested, that the step was restarted.
+      - name: email summary
+        if: always() && steps.limit.outputs.count < 2
+        run: |
+          [ -f summary.md ] || printf "Автоисправление не смогло завершиться. Нужна помощь Claude в чате.\n\nЛог:\n" > summary.md
+          [ -s summary.md ] || tail -c 4000 failed_tail.log >> summary.md
+          python notify.py "🛠 Quiver agent: сбой и автоисправление" summary.md
