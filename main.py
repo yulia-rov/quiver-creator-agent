@@ -94,7 +94,10 @@ def find(target=None):
                 break
             p["median"], p["tag"] = med, "video:" + q
             p["paid"] = filters.paid_partnerships(vids)
-            p["subject"], p["body"] = writer.first_email(p, vids)
+            try:
+                p["subject"], p["body"] = writer.first_email(p, vids)
+            except Exception as e:
+                print("  email writing failed, skip", h, e, flush=True); continue
             ok.append(p); emails.add(p["email"])
             print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
 
@@ -140,7 +143,10 @@ def find(target=None):
                     break
                 p["median"], p["tag"] = med, "search:" + q
                 p["paid"] = filters.paid_partnerships(vids)
-                p["subject"], p["body"] = writer.first_email(p, vids)
+                try:
+                    p["subject"], p["body"] = writer.first_email(p, vids)
+                except Exception as e:
+                    print("  email writing failed, skip", h, e, flush=True); continue
                 ok.append(p); emails.add(p["email"])
                 print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
 
@@ -224,7 +230,8 @@ def find(target=None):
                     if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                         break
                     _video(q, page)
-    except RuntimeError as e:
+    except Exception as e:
+        traceback.print_exc()
         print('STOPPED:', e, flush=True)
         reasons['STOPPED: ' + str(e)[:60]] = 1
     # Nadia: write first to creators with the highest median and views > followers
@@ -250,6 +257,18 @@ def paused():
     return False
 
 
+def _sent_last_24h():
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+    n = 0
+    for r in crm.queue_ws().get_all_values()[1:]:
+        try:
+            if r[9] not in ("queued", "error", "removed") and datetime.datetime.strptime(r[10], "%Y-%m-%d %H:%M UTC") >= since:
+                n += 1
+        except Exception:
+            pass
+    return n
+
+
 def send():
     if paused():
         print("paused"); return
@@ -257,8 +276,12 @@ def send():
     gap = 5 if DRY else C.SEND_WINDOW_MIN * 60 / max(len(rows), 1)
     sent = 0
     for row_no, r in rows:
-        if sent and sent % 10 == 0 and gmail.bounces_since(24) / sent > C.BOUNCE_STOP_RATE:
-            print("bounce rate too high, stopping"); break
+        if sent and sent % 10 == 0:
+            total = _sent_last_24h()
+            if total >= 20 and gmail.bounces_since(24) / total > C.BOUNCE_STOP_RATE:
+                _alert("остановка: много недоставленных писем",
+                       f"За сутки отправлено {total}, вернулось больше {int(C.BOUNCE_STOP_RATE*100)}%. Отправка остановлена, остальные остались в очереди.")
+                print("bounce rate too high, stopping"); break
         try:
             tid = gmail.send(r[3], r[7], r[8], draft_only=DRY)
         except Exception:
@@ -288,7 +311,8 @@ def followups():
     rows = ws.get_all_values()
     due = (datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS)).isoformat()
     # <= due: if a day was missed, the follow-up still goes out (only once: status becomes "followed up")
-    todo = [(n + 1, r) for n, r in enumerate(rows) if n and len(r) > 11 and r[0] <= due and r[9] == "sent" and r[11]]
+    todo = [(n + 1, r) for n, r in enumerate(rows)
+            if n and len(r) > 11 and r[9] == "sent" and r[11] and (r[10][:10] or r[0]) <= due]
     answered = gmail.replies([r[11] for _, r in todo])
     for row_no, r in todo:
         if r[11] in answered:
@@ -343,6 +367,10 @@ def sync():
                 if tid:
                     ws.update(f"J{n + 1}:L{n + 1}", [["sent", r[10], tid]])
                     r[9], r[11] = "sent", tid
+                elif r[9] == "error":   # really not sent (temporary Gmail error) -> try again today
+                    ws.update(f"J{n + 1}", [["queued"]])
+                    r[9] = "queued"
+                    changes.append(f"{r[1]}: письмо не ушло из-за ошибки, поставлено в очередь снова")
             except Exception:
                 traceback.print_exc()
         if not n or len(r) < 12 or not r[11] or r[9] in ("closed", "declined"):
@@ -358,6 +386,9 @@ def sync():
             crm.update_creator(r[1], status=status, note=f"{today}: replied ({kind})")
             ws.update(f"J{n + 1}", [["declined" if kind == "NO" else "replied"]])
             changes.append(f"{r[1]}: ответила ({kind}) → {status}")
+        elif st["creator_replied"] and not st["yulia_replied_after"] and r[9] == "yulia replied":
+            ws.update(f"J{n + 1}", [["replied"]])
+            changes.append(f"{r[1]}: снова ответила после вашего письма")
         elif st["yulia_replied_after"] and r[9] in ("replied", "reply drafted"):
             crm.update_creator(r[1], note=f"{today}: Yulia replied")
             ws.update(f"J{n + 1}", [["yulia replied"]])
@@ -381,6 +412,7 @@ def report():
         except Exception:
             return False
     sent_today = [r for r in rows if len(r) > 10 and r[9] not in ("queued", "error") and _recent(r)]
+    rows = [r + [""] * (12 - len(r)) for r in rows]
     threads = [r[11] for r in rows if r[11]]
     answered = gmail.replies(threads)
     st = crm.load_stats()
@@ -394,7 +426,7 @@ def report():
              f"Новые ответы (всего ответили: {len(answered)}):"]
     for t, snip in answered.items():
         r = by_tid.get(t)
-        if not r or r[9] == "reply drafted":
+        if not r or r[9] != "replied":   # draft only for new, not yet answered replies
             continue
         lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
         if True:
@@ -411,7 +443,7 @@ def report():
     lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
     lines += ["", "Кому отправлено за 24 часа:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
     lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики. Отправляете вы."]
-    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {sum(1 for t in answered if by_tid.get(t) and by_tid[t][9] != 'reply drafted')} новых ответов", "\n".join(lines))
+    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {sum(1 for t in answered if by_tid.get(t) and by_tid[t][9] == 'replied')} новых ответов", "\n".join(lines))
 
 
 DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]

@@ -138,10 +138,18 @@ def save_tag_stats(stats):
 
 
 def load_seen(days=60):
-    """Handles rejected in the last N days -> skip without spending a request."""
+    """Handles rejected in the last N days -> skip without spending a request.
+    Old rows are pruned so the sheet never hits Google's 10M-cell limit."""
     ws = _tab(SEEN_TAB, ["handle", "date", "reason"])
     cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
-    return {r[0] for r in ws.get_all_values()[1:] if r and len(r) > 1 and r[1] >= cutoff}
+    rows = ws.get_all_values()[1:]
+    keep = [r[:3] for r in rows if r and len(r) > 1 and r[1] >= cutoff]
+    if len(rows) - len(keep) > 20000:
+        ws.batch_clear([f"A2:C{len(rows) + 1}"])
+        for i in range(0, len(keep), 20000):
+            ws.update(values=keep[i:i + 20000], range_name=f"A{i + 2}")
+        ws.resize(rows=max(len(keep) + 1000, 2000))
+    return {r[0] for r in keep}
 
 
 def add_seen(items):
@@ -195,3 +203,22 @@ def _with_retry(fn):
 
 gspread.Worksheet.update = _with_retry(_orig_update)
 gspread.Worksheet.append_rows = _with_retry(_orig_append)
+
+
+def _read_retry(fn):  # reads have their own 60/min limit
+    def wrapped(*a, **k):
+        for i in range(6):
+            try:
+                return fn(*a, **k)
+            except _APIError as e:
+                if "429" in str(e) and i < 5:
+                    _time.sleep(30 * (i + 1)); continue
+                raise
+    return wrapped
+
+
+for _cls, _names in [(gspread.Worksheet, ["get_all_values", "acell", "col_values", "batch_clear", "resize"]),
+                     (gspread.Spreadsheet, ["worksheet", "add_worksheet"]),
+                     (gspread.Client, ["open_by_key"])]:
+    for _n in _names:
+        setattr(_cls, _n, _read_retry(getattr(_cls, _n)))

@@ -72,7 +72,7 @@ def first_email(p, vids):
     data = json.loads(text[text.find("{"): text.rfind("}") + 1])
     compliment = check_compliment(data["compliment"].strip(), caps)
     return (SUBJECT.format(handle="@" + p["handle"]),
-            BODY.format(first=data["first"].strip(), compliment=compliment))
+            BODY.format(first=(data.get("first") or "").strip() or "there", compliment=compliment))
 
 
 CHECK = """You review one compliment sentence for a cold collab email to a US TikTok creator (women 28+, moms, wellness).
