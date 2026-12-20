@@ -549,7 +549,12 @@ def afternoon():
     """15:00-16:00 Warsaw = 9-10 am New York: send today's first emails + follow-ups."""
     today = str(datetime.date.today())
     if crm.get_flags().get("send") == today:
-        print("already sent today"); return
+        # a later run (e.g. GitHub backup) must still send rows left in the queue
+        if crm.queued_today():
+            print("send flag set but queue not empty -> sending leftovers"); send()
+        else:
+            print("already sent today")
+        return
     have = _today_count()
     if have < C.DAILY_SEND_LIMIT:
         # morning search failed or fell short: search longer if far below the target
