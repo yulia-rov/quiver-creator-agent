@@ -3,7 +3,7 @@
   python main.py send    # 08:00 Warsaw: send queued emails + due follow-ups, log to Creators
   python main.py report  # 09:00 Warsaw: email report to yulia@
 Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
-import os, re, sys, time, random, datetime, json, traceback
+import os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS', '4'))
 import config as C, tiktok, filters, crm, writer, gmail
@@ -66,6 +66,24 @@ def find(target=None):
         print(f"  CHECK @{h} f={p['followers']} email={'yes' if p.get('email') else 'no'} med={med} -> {'OK' if good else why}", flush=True)
         return p, good, why, med, vids
 
+    saved = [0]
+
+    def _flush():
+        # write found creators to the queue right away, so a timeout/cancel never loses them
+        new = ok[saved[0]:]
+        if new:
+            new.sort(key=lambda p: (p.get("paid", 0) >= 3, -(p["median"] or 0)))
+            crm.add_to_queue(new)
+            saved[0] = len(ok)
+
+    def _keep(p):
+        ok.append(p)
+        if len(ok) - saved[0] >= 5:
+            try:
+                _flush()
+            except Exception:
+                traceback.print_exc()
+
     def _video(q, page):
         print(f"video '{q}' p{page}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
         try:
@@ -98,7 +116,7 @@ def find(target=None):
                 p["subject"], p["body"] = writer.first_email(p, vids)
             except Exception as e:
                 print("  email writing failed, skip", h, e, flush=True); continue
-            ok.append(p); emails.add(p["email"])
+            _keep(p); emails.add(p["email"])
             print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
 
     try:
@@ -147,7 +165,7 @@ def find(target=None):
                     p["subject"], p["body"] = writer.first_email(p, vids)
                 except Exception as e:
                     print("  email writing failed, skip", h, e, flush=True); continue
-                ok.append(p); emails.add(p["email"])
+                _keep(p); emails.add(p["email"])
                 print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
 
         # ---- Phase 2: hashtags (only if still short) ----
@@ -208,7 +226,7 @@ def find(target=None):
                         p["median"], p["tag"] = med, tag
                         p["paid"] = filters.paid_partnerships(vids)
                         p["subject"], p["body"] = writer.first_email(p, vids)
-                        ok.append(p)
+                        _keep(p)
                         emails.add(p["email"])
                         st["passes"] += 1
                         print(f"PASS @{h} {p['followers']} med {int(med)} tag #{tag}")
@@ -230,15 +248,13 @@ def find(target=None):
                     if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                         break
                     _video(q, page)
-    except Exception as e:
+    except BaseException as e:  # incl. SIGTERM on timeout/cancel -> still save below
         traceback.print_exc()
         print('STOPPED:', e, flush=True)
         reasons['STOPPED: ' + str(e)[:60]] = 1
     # Nadia: write first to creators with the highest median and views > followers
     # many #ad/#sponsored posts = pricier creator -> send them last
-    ok.sort(key=lambda p: (p.get("paid", 0) >= 3, -(p["median"] or 0), -((p["median"] or 0) / max(p["followers"], 1))))
-    if ok:
-        crm.add_to_queue(ok)
+    _flush()
     crm.add_seen(rejected)
     crm.save_tag_stats(stats)
     top = sorted(((t, v["passes"]) for t, v in stats.items() if v["passes"]), key=lambda x: -x[1])[:5]
@@ -559,16 +575,22 @@ def afternoon():
     if have < C.DAILY_SEND_LIMIT:
         # morning search failed or fell short: search longer if far below the target
         _top_up(time.time() + (60 if have < 30 else 20) * 60)
+    start = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     sent = send()
     crm.set_flag("send", today)
     rows = crm.queue_ws().get_all_values()[1:]
-    utc_today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    # only what this run sent (not an earlier catch-up send on the same UTC day)
     names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
-             if len(r) > 10 and r[9] in ("sent", "draft") and r[10].startswith(utc_today)]
+             if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start]
     gmail.send_report(f"Quiver agent: отправлено {len(names)} писем",
                       f"Сегодня отправлено первых писем: {len(names)}\n\n" + "\n".join(names) +
                       "\n\nОтветы и черновики ответов будут в отчёте завтра в 9:00.")
 
 
+def _term(*a):
+    raise SystemExit("terminated")
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, _term)
     {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon}[sys.argv[1]]()
