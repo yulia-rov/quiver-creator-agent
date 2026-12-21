@@ -88,12 +88,24 @@ ours = {}
 for h in OURS:
     uid = get(f"/v1/user/username/{h}").get("uid")
     if uid: ours[h] = [row(h, p) for p in feed(uid)]
+HIST = OUT + "/history.json"
+today = time.strftime("%Y-%m-%d")
+hist = json.load(open(HIST)) if os.path.exists(HIST) else {}
+for r in rows + [x for rs in ours.values() for x in rs]:
+    h = hist.setdefault(str(r["id"]), [])
+    prev = [x for x in h if x[0] != today]
+    r["d24"] = (r["views"] - prev[-1][1]) if prev else None
+    h[:] = prev[-14:] + [[today, r["views"], r["save"], r["like"]]]
+cut = time.strftime("%Y-%m-%d", time.gmtime(NOW - 14 * 86400))
+hist = {k: v for k, v in hist.items() if v and v[-1][0] >= cut}
+json.dump(hist, open(HIST, "w"))
 def score(r): return (r["save"] * 2 + r["like"] * 0.3) * min(r["views"], 200000) ** 0.5
 good = sorted([r for r in rows if not r["boost"] and r["views"] >= 1000], key=lambda r: -score(r))
 tops = {}
 for n in ["claire", "mia", "linda"]:
     tops[n] = [r for r in good if r["niche"] == n][:5]
 tops["formats"] = good[:6]
+tops["rising"] = sorted([r for r in good if r.get("d24") and r["d24"] >= 300], key=lambda r: -r["d24"])[:6]
 chosen = {}
 for lst in tops.values():
     for r in lst: chosen[r["id"]] = r
@@ -108,12 +120,12 @@ for f in os.listdir(OUT + "/img"):
 json.dump({"date": time.strftime("%Y-%m-%d"), "accounts": accts, "top": tops, "ours": ours, "calls": calls}, open(OUT + "/radar.json", "w"), indent=1)
 md = [f"# Hook radar {time.strftime('%Y-%m-%d')} (api calls {calls}, photo posts {len(rows)}, accounts {len(accts)})", "",
       "Ranking: save% and like% weighted, boosted posts excluded (views>=50k and like<1%). Sections: one per our account niche + best formats from any niche.", ""]
-titles = {"claire": "Claire (perimenopause)", "mia": "Mia (postpartum)", "linda": "Linda (menopause 50+)", "formats": "Best formats overall (any niche, use format only)"}
+titles = {"claire": "Claire (perimenopause)", "mia": "Mia (postpartum)", "linda": "Linda (menopause 50+)", "formats": "Best formats overall (any niche, use format only)", "rising": "Rising now (most views gained since the previous nightly snapshot; empty on the first day)"}
 for n, lst in tops.items():
-    md += [f"## {titles[n]}", "", "| # | @ | views | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|"]
+    md += [f"## {titles[n]}", "", "| # | @ | views | +24h | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for i, r in enumerate(lst, 1):
-        md.append(f"| {i} | {r['h']} | {r['views']} | {r['like']} | {r['save']} | {r['age']} | {r['slides']} | {r['link']} | {re.sub(chr(10), ' ', r['desc'])[:60]} | {r.get('file','')} |")
-    if not lst: md.append("| - | no qualifying carousels found for this niche today | | | | | | | | |")
+        md.append(f"| {i} | {r['h']} | {r['views']} | {r.get('d24') if r.get('d24') is not None else 'n/a'} | {r['like']} | {r['save']} | {r['age']} | {r['slides']} | {r['link']} | {re.sub(chr(10), ' ', r['desc'])[:60]} | {r.get('file','')} |")
+    if not lst: md.append("| - | no qualifying carousels found today | | | | | | | | | |")
     md.append("")
 md += ["", "## Accounts", "", "| @ | niche | followers | photo posts | median views | best | save% med | like% med | bio |", "|---|---|---|---|---|---|---|---|---|"]
 for h, a in sorted(accts.items(), key=lambda x: -x[1]["median"]):
@@ -123,3 +135,20 @@ for h, rs in ours.items():
     md.append(f"- @{h}: " + (", ".join(f"{r['views']} views / save {r['save']}% / {r['link']}" for r in rs[:5]) or "no posts found"))
 open(OUT + "/radar.md", "w").write("\n".join(md) + "\n")
 print("done", calls, len(rows), len(accts), len(chosen))
+
+def verdict(r):
+    if r["age"] < 1: return "wait (<1 day old)"
+    if r["views"] >= 5000: return "format winner: make 5-8 variants"
+    if r["views"] >= 1000: return "iterate: keep the message, vary photo and wording"
+    if r["age"] >= 2 and r["views"] < 50: return "no reach"
+    return "wait"
+ex = [f"# Our posts (auto, {today}). Verdict rules: >=5000 views = 5-8 variants; >=1000 = iterate; 3 posts in a row <50 views after 1+ day = check reach/shadowban.", ""]
+for h, rs in ours.items():
+    old = sorted([r for r in rs if r["age"] >= 1], key=lambda r: r["age"])[:3]
+    flag = " **CHECK REACH / SHADOWBAN: last 3 posts <50 views**" if len(old) == 3 and all(r["views"] < 50 for r in old) else ""
+    ex += [f"## @{h}{flag}", "", "| post | age d | views | +24h | like% | save% | verdict |", "|---|---|---|---|---|---|---|"]
+    for r in rs[:10]:
+        ex.append(f"| {r['link']} | {r['age']} | {r['views']} | {r.get('d24') if r.get('d24') is not None else 'n/a'} | {r['like']} | {r['save']} | {verdict(r)} |")
+    if not rs: ex.append("| no posts found | | | | | | |")
+    ex.append("")
+open(OUT + "/experiments.md", "w").write("\n".join(ex) + "\n")
