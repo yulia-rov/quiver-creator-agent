@@ -1,0 +1,70 @@
+name: nightly-backgrounds
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "How many backgrounds (about $0.02 each)"
+        default: "12"
+permissions:
+  contents: write
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Generate backgrounds
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          COUNT: ${{ inputs.count || '12' }}
+        run: |
+          python3 - <<'PY'
+          import os, json, random, subprocess, datetime, shutil, concurrent.futures as cf
+          today = datetime.date.today()
+          out = f"assets/backgrounds/{today.isoformat()}"
+          os.makedirs(out, exist_ok=True)
+          style = ("Photorealistic dreamy amateur phone photo, strong soft blur and motion blur, warm golden-hour tones "
+                   "with a touch of rose and lilac, vertical 9:16, no people, no text, no logos, no watermark, "
+                   "calm empty space in the middle of the frame. Scene: ")
+          scenes = ["bedroom with a warm bedside lamp at night, rumpled soft bedding", "tree silhouettes against a pink sunset sky",
+            "yoga mat and water bottle by a sunny window", "wine glass and burning candle on a dinner table, olives and cheese",
+            "tree-lined empty road at dusk", "coastal path above the sea at sunset", "coffee cup on a kitchen counter in morning light",
+            "curtains moving at an open window, soft daylight", "sunrise over hills seen through a car window",
+            "cozy sofa with a blanket and a book, warm lamp", "garden path in the evening with soft light",
+            "rain on a window with warm blurred lights outside", "bathroom shelf with candles and folded towels",
+            "empty beach at dusk, lilac sky", "forest trail with sunbeams", "terrace with potted plants at dusk",
+            "bedside table with a cup of tea and glasses", "city street at dusk, blurred warm bokeh",
+            "field of tall grass at sunset", "hallway with warm light and a coat on a hook"]
+          random.Random(today.toordinal()).shuffle(scenes)
+          n = max(1, min(int(os.environ.get("COUNT", "12")), 20))
+          def one(i):
+              sc = scenes[i % len(scenes)]
+              dst = f"{out}/bg_{i+1:02d}.jpg"
+              for _ in range(2):
+                  r = subprocess.run(["python3", "tools/gen_image_kie.py", "--prompt", style + sc, "--out", dst, "--aspect", "9:16", "--format", "jpeg"], capture_output=True, text=True)
+                  if r.returncode == 0:
+                      return {"file": dst, "scene": sc, "ok": True}
+              return {"file": dst, "scene": sc, "ok": False, "err": r.stderr[-200:]}
+          with cf.ThreadPoolExecutor(max_workers=4) as ex:
+              res = list(ex.map(one, range(n)))
+          json.dump({"date": today.isoformat(), "items": res}, open(f"{out}/manifest.json", "w"), indent=1)
+          print("ok:", sum(r["ok"] for r in res), "of", n)
+          for d in os.listdir("assets/backgrounds"):
+              try:
+                  if (today - datetime.date.fromisoformat(d)).days > 10:
+                      shutil.rmtree(f"assets/backgrounds/{d}")
+              except ValueError:
+                  pass
+          PY
+      - name: Commit backgrounds
+        run: |
+          git config user.name "quiver-bot"
+          git config user.email "quiver-bot@users.noreply.github.com"
+          git add -A assets
+          git commit -m "nightly backgrounds" || echo "nothing to commit"
+          git push
