@@ -395,17 +395,35 @@ def unanswered(box=1, days=30, limit=100):
                 break
         return out
     s = _svc().users()
-    r = s.threads().list(userId="me", q=q, maxResults=limit).execute()
-    for t in r.get("threads", []) or []:
-        th = s.threads().get(userId="me", id=t["id"], format="full").execute()
-        msgs = [m for m in th.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
-        if not msgs:
-            continue
-        last = msgs[-1]
-        hd = lambda m, n: next((h["value"] for h in m["payload"]["headers"] if h["name"].lower() == n.lower()), "")
-        frm = hd(last, "From")
-        if "SENT" in last.get("labelIds", []) or C.SENDER_EMAIL.lower() in frm.lower():
-            continue
-        out.append({"tid": t["id"], "frm": frm, "subject": hd(msgs[0], "Subject"),
-                    "text": _strip_quote(_gmail_body(last))[:2000], "n": len(msgs)})
+    q1 = f"in:inbox newer_than:{days}d subject:(quiver OR collab)"
+    ids, tok = [], None
+    while len(ids) < 400:
+        kw = dict(userId="me", q=q1, maxResults=100)
+        if tok:
+            kw["pageToken"] = tok
+        r = s.threads().list(**kw).execute()
+        ids += [t["id"] for t in r.get("threads", []) or []]
+        tok = r.get("nextPageToken")
+        if not tok:
+            break
+    stat = {"threads": len(ids), "mine_last": 0, "draft_only": 0, "err": 0}
+    for tid in ids:
+        try:
+            th = s.threads().get(userId="me", id=tid, format="full").execute()
+            msgs = [m for m in th.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
+            if not msgs:
+                stat["draft_only"] += 1
+                continue
+            last = msgs[-1]
+            hd = lambda m, n: next((h["value"] for h in m["payload"]["headers"] if h["name"].lower() == n.lower()), "")
+            frm = hd(last, "From")
+            if "SENT" in last.get("labelIds", []) or "beachheadapps.com" in frm.lower() or "ravavaya" in frm.lower():
+                stat["mine_last"] += 1
+                continue
+            out.append({"tid": tid, "frm": frm, "subject": hd(msgs[0], "Subject"),
+                        "text": _strip_quote(_gmail_body(last))[:2000], "n": len(msgs)})
+        except Exception as e:
+            stat["err"] += 1
+            print("unanswered box1 err", tid, repr(e)[:200], flush=True)
+    print("box1 scan stat:", stat, flush=True)
     return out
