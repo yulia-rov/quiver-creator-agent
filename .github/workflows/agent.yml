@@ -40,6 +40,7 @@ jobs:
           THREADS: ${{ vars.THREADS }}
           PER_BOX1: ${{ vars.PER_BOX1 }}
           PER_BOX2: ${{ vars.PER_BOX2 }}
+          AUTO_REPLY: ${{ vars.AUTO_REPLY }}
           MAILBOX2_EMAIL: ${{ secrets.MAILBOX2_EMAIL || vars.MAILBOX2_EMAIL }}
           AILBOX2_APP_PASSWORD: ${{ secrets.AILBOX2_APP_PASSWORD }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
