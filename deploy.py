@@ -110,6 +110,11 @@ def run_outbox():
         outbox.run()
     except Exception:
         traceback.print_exc()
+    try:
+        import screen
+        screen.run()
+    except Exception:
+        traceback.print_exc()
 
 
 if __name__ == "__main__":
