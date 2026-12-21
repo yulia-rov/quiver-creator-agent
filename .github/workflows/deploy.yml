@@ -19,7 +19,7 @@ jobs:
       GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
       GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
       GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
-            MAILBOX2_EMAIL: ${{ secrets.MAILBOX2_EMAIL || vars.MAILBOX2_EMAIL }}
+      MAILBOX2_EMAIL: ${{ secrets.MAILBOX2_EMAIL || vars.MAILBOX2_EMAIL }}
       AILBOX2_APP_PASSWORD: ${{ secrets.AILBOX2_APP_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
