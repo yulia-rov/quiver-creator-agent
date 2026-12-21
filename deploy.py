@@ -104,5 +104,16 @@ def main():
         sys.exit(1)
 
 
+def run_outbox():
+    try:
+        import outbox
+        outbox.run()
+    except Exception:
+        traceback.print_exc()
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        run_outbox()

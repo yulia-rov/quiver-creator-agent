@@ -176,3 +176,35 @@ def search_videos(keyword, offset=0):
                     "followers": a.get("follower_count") or 0, "region": a.get("region") or "",
                     "bio": bio, "email": em[0].strip(".").lower() if em else None})
     return out
+
+
+def _install_send_precheck():
+    """Right before sending, re-measure each queued creator's median live and drop anyone below the floor
+    (queue/CRM medians can be stale or inflated: 21 Dec 2026, Chloe 13.8K -> 1.0K, Tausala 6.6K -> 1.5K)."""
+    import crm
+    orig = crm.queued_today
+    if getattr(orig, "_prechecked", False):
+        return
+
+    def checked():
+        out = []
+        for n, r in orig():
+            try:
+                h = str(r[1]).lstrip("@")
+                live = median_views(recent_videos(profile(h)["uid"]))
+                if live is not None and live < C.MEDIAN_MIN:
+                    crm.mark_queue(n, "removed")
+                    print(f"  precheck: @{h} live median {live:.0f} < {C.MEDIAN_MIN}, removed from queue", flush=True)
+                    continue
+            except Exception as e:
+                print("  precheck failed, keeping row:", str(e)[:120], flush=True)
+            out.append((n, r))
+        return out
+    checked._prechecked = True
+    crm.queued_today = checked
+
+
+try:
+    _install_send_precheck()
+except Exception as _e:
+    print("send precheck not installed:", _e, flush=True)

@@ -1,0 +1,101 @@
+"""Outbox: Claude writes replies into the tab 'Agent outbox' of the CRM sheet, this module (called at the end of every
+deploy.py run, every 15 minutes) sends them from the main mailbox inside the right Gmail thread.
+Tab layout, row 1 = header, from row 2: A handle (without @), B body, C status, D result.
+Status 'send' = send now, 'draft' = only save a Gmail draft. Anything else is ignored.
+Only mailbox 1 (yulia@beachheadapps.com) via the Gmail API."""
+import os, json, base64, datetime, subprocess, sys, traceback
+import email.utils
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+
+SHEET_ID = os.environ.get("CRM_SHEET_ID", "1bl2mYzrt79GgzxzFsd4l4AyDdWYaH9c9iiWAS369-XU")
+TAB = "Agent outbox"
+
+
+def _ws():
+    import gspread
+    from google.oauth2.service_account import Credentials
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    creds = Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    sh = gspread.authorize(creds).open_by_key(SHEET_ID)
+    try:
+        return sh.worksheet(TAB)
+    except gspread.WorksheetNotFound:
+        return None
+
+
+def _svc():
+    try:
+        import googleapiclient  # noqa
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "google-api-python-client"], check=True)
+    import gmail
+    return gmail._svc().users()
+
+
+def _hdr(msg, name):
+    for h in msg["payload"]["headers"]:
+        if h["name"].lower() == name.lower():
+            return h["value"]
+    return ""
+
+
+def _send_one(s, me, handle, body, draft):
+    import gmail
+    res = s.threads().list(userId="me", q=f"in:anywhere subject:@{handle}", maxResults=5).execute()
+    threads = res.get("threads") or []
+    if len(threads) != 1:
+        raise RuntimeError(f"expected 1 thread for @{handle}, found {len(threads)}")
+    tid = threads[0]["id"]
+    th = s.threads().get(userId="me", id=tid, format="metadata",
+                         metadataHeaders=["From", "Reply-To", "Subject", "Message-ID", "Message-Id", "References"]).execute()
+    msgs = th["messages"]
+    last = msgs[-1]
+    theirs = [m for m in msgs if email.utils.parseaddr(_hdr(m, "From"))[1].lower() != me.lower()]
+    if not theirs:
+        raise RuntimeError("no message from the creator in the thread")
+    src = theirs[-1]
+    to = email.utils.parseaddr(_hdr(src, "Reply-To") or _hdr(src, "From"))[1]
+    subj = _hdr(msgs[0], "Subject")
+    subj = subj if subj.lower().startswith("re:") else "Re: " + subj
+    mid = _hdr(last, "Message-ID") or _hdr(last, "Message-Id")
+    refs = (_hdr(last, "References") + " " + mid).strip()
+    m = MIMEMultipart("alternative")
+    m.attach(MIMEText(body, "plain", "utf-8"))
+    m.attach(MIMEText(gmail._html(body), "html", "utf-8"))
+    m["to"], m["from"], m["subject"] = to, f"Yulia <{me}>", subj
+    if mid:
+        m["In-Reply-To"], m["References"] = mid, refs
+    raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
+    payload = {"raw": raw, "threadId": tid}
+    if draft:
+        s.drafts().create(userId="me", body={"message": payload}).execute()
+        return f"draft saved in thread {tid}"
+    s.messages().send(userId="me", body=payload).execute()
+    return f"sent to thread {tid}"
+
+
+def run():
+    ws = _ws()
+    if ws is None:
+        return
+    vals = ws.get_all_values()
+    todo = [(i + 1, r) for i, r in enumerate(vals) if i and len(r) > 2 and r[2].strip().lower() in ("send", "draft")]
+    if not todo:
+        print("outbox: nothing to send")
+        return
+    s = _svc()
+    me = s.getProfile(userId="me").execute()["emailAddress"]
+    now = lambda: datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+    for n, r in todo:
+        handle = r[0].strip().lstrip("@")
+        draft = r[2].strip().lower() == "draft"
+        ws.update(f"C{n}", [["sending"]])      # never twice: mark before the API call
+        try:
+            if not handle or not r[1].strip():
+                raise RuntimeError("empty handle or body")
+            info = _send_one(s, me, handle, r[1].strip(), draft)
+            ws.update(f"C{n}:D{n}", [["drafted" if draft else "sent", f"{now()}: {info}"]])
+        except Exception as e:
+            traceback.print_exc()
+            ws.update(f"C{n}:D{n}", [["FAILED", f"{now()}: {str(e)[-250:]}"]])

@@ -127,7 +127,7 @@ def decide(median, ask):
     value = (median / 3) / 1000 * USD_PER_1000_US_VIEWS (optimistic: 100% US audience)."""
     if median is None or median < C.MEDIAN_MIN:
         return "DECLINE", None, None
-    value = median / 3 / 1000 * 5   # $5 per 1000 US views (Yulia decision 21 Dec 2026)
+    value = median / 3 / 1000 * getattr(C, "USD_PER_1000_US_VIEWS", 5)   # best case until a screenshot exists: all views at tier-1 $5 (Nadia, Yulia 21 Dec 2026)
     if ask is None:
         return "NO_PRICE", round(value), None
     ratio = value / ask if ask else 99
@@ -150,8 +150,8 @@ Return only the email body (no subject)."""
 
 DETAILS = {
     "DECLINE": "Warm decline. Say we are a very small team at an early stage, our budget for this first round is very small, so we can't make a collab work right now; we'd love to stay in touch. Do NOT mention any number or counter-offer.",
-    "NO_PRICE": "She did not give a price. Do NOT offer a number. Thank her, answer her questions briefly and honestly, and ask for a screenshot of her audience by country (TikTok Analytics -> Viewers) and her rate for one short video.",
-    "ACCEPT": "Say yes to her price of about ${ceiling} for one video clearly. Mention free Premium. Ask for a screenshot of audience by country before payment. Say we will send a one-page summary to reply 'I agree'.",
+    "NO_PRICE": "She did not give a price. Do NOT offer or hint at any number. Thank her, answer her questions briefly and honestly. If she asks our budget, say we work with a small upfront payment plus a bonus based on how the video performs, and we will share the exact numbers once we confirm the audience is a good fit. Ask for a screenshot of her audience by country (TikTok Analytics -> Viewers) and say that right now we are focused on the US.",
+    "ACCEPT": "Say yes to her price of about ${ceiling} for one video clearly. Mention free Premium. Ask for a screenshot of audience by country before payment. Ask once, politely, for a small discount (for example for full payment upfront); if she already declined that, do not ask. Say we will send a one-page summary to reply 'I agree'.",
     "CEILING": "Offer one honest number: ${ceiling} total for one short video (a flat ceiling, no extra bonus talk), plus free Premium. Ask for the audience-by-country screenshot first. Do not negotiate further.",
     "COUNTER": "Offer one number: ${ceiling} for one test video (one video, no package), plus free Premium. Ask for the audience-by-country screenshot first. Do not negotiate further.",
 }
