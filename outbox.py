@@ -149,9 +149,57 @@ def scan():
     ws.update("A1", [["done " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")]])
 
 
+POSTS_TAB = "Agent posts"
+
+
+def check_posts():
+    """Tab 'Agent posts': put 'check' in A1 -> for every creator in Deals (rows from 5) with an 'I agree' date, list the newest
+    TikTok videos of the last 14 days (date, age in hours, views, link, start of the caption). Claude then updates Deals."""
+    import gspread
+    from google.oauth2.service_account import Credentials
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    creds = Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    sh = gspread.authorize(creds).open_by_key(SHEET_ID)
+    try:
+        ws = sh.worksheet(POSTS_TAB)
+    except gspread.WorksheetNotFound:
+        return
+    if (ws.acell("A1").value or "").strip().lower() != "check":
+        return
+    ws.update("A1", [["checking"]])
+    deals = sh.worksheet("Deals").get_all_values()
+    import tiktok
+    rows = []
+    for r in deals[4:]:
+        h = (r[0] if r else "").strip().lstrip("@")
+        agree = r[8].strip() if len(r) > 8 else ""
+        posted = r[10].strip() if len(r) > 10 else ""
+        if not h or not agree:
+            continue
+        try:
+            p = tiktok.profile(h)
+            vids = tiktok.recent_videos(p["uid"], count=10, pages=1)
+            fresh = [v for v in vids if v["age_days"] <= 14]
+            if not fresh:
+                rows.append([h, posted, "no video in 14 days", "", "", "", ""])
+            for v in fresh[:4]:
+                d = datetime.datetime.utcnow() - datetime.timedelta(days=v["age_days"])
+                rows.append([h, posted, d.strftime("%Y-%m-%d %H:%M UTC"), round(v["age_days"] * 24, 1), v["views"], v["url"][:90],
+                             re.sub(r"\s+", " ", v["desc"])[:100]])
+        except Exception as e:
+            rows.append([h, posted, "ERROR " + str(e)[-120:], "", "", "", ""])
+    ws.batch_clear(["A2:G400"])
+    ws.update("A2", [["handle", "Posted (Deals)", "video time", "age hours", "views", "link", "caption"]] + rows)
+    ws.update("A1", [["done " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")]])
+
+
 def run():
     try:
         scan()
+    except Exception:
+        traceback.print_exc()
+    try:
+        check_posts()
     except Exception:
         traceback.print_exc()
     ws = _ws()
