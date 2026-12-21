@@ -1,20 +1,23 @@
-"""Gmail API for yulia@beachheadapps.com (OAuth refresh token stored as GitHub secret)."""
-import os, base64, datetime
+"""Two mailboxes.
+Box 1: yulia@beachheadapps.com via Gmail API (OAuth refresh token stored as GitHub secret).
+Box 2: a personal Gmail via SMTP (send) + IMAP (replies, threads, drafts) with an app password.
+Every function takes box=1|2; replies, follow-ups and drafts must use the same box as the first email."""
+import os, base64, datetime, re, time, smtplib, imaplib, email, email.utils
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import html as htmllib
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
 import config as C
 
+# ---------------------------------------------------------------- box 1 (Gmail API)
 
 def _svc():
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
     creds = Credentials(
         None, refresh_token=os.environ["GMAIL_REFRESH_TOKEN"],
         client_id=os.environ["GMAIL_CLIENT_ID"], client_secret=os.environ["GMAIL_CLIENT_SECRET"],
         token_uri="https://oauth2.googleapis.com/token")
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
-
 
 def _html(body):
     h = htmllib.escape(body)
@@ -22,16 +25,189 @@ def _html(body):
     h = h.replace(sig, f'<a href="{C.APP_LINK}">Quiver</a> - pelvic floor exercises app')
     return '<div dir="ltr">' + h.replace("\n", "<br>") + "</div>"
 
+# ---------------------------------------------------------------- box 2 settings
 
-def _raw(to, subject, body):
+def box2_email():
+    return (os.environ.get("MAILBOX2_EMAIL") or "").strip()
+
+def _box2_pw():
+    pw = os.environ.get("MAILBOX2_APP_PASSWORD") or os.environ.get("AILBOX2_APP_PASSWORD") or ""
+    return "".join(pw.split())
+
+def box2_enabled():
+    return bool(box2_email() and _box2_pw())
+
+def sender_email(box=1):
+    return box2_email() if box == 2 else C.SENDER_EMAIL
+
+def _mime(to, subject, body, box=1):
     m = MIMEMultipart("alternative")
     m.attach(MIMEText(body, "plain", "utf-8"))
     m.attach(MIMEText(_html(body), "html", "utf-8"))
-    m["to"], m["from"], m["subject"] = to, f"{C.SENDER_NAME} <{C.SENDER_EMAIL}>", subject
-    return base64.urlsafe_b64encode(m.as_bytes()).decode()
+    m["to"], m["from"], m["subject"] = to, f"{C.SENDER_NAME} <{sender_email(box)}>", subject
+    return m
 
+def _raw(to, subject, body):
+    return base64.urlsafe_b64encode(_mime(to, subject, body, 1).as_bytes()).decode()
 
-def send(to, subject, body, draft_only=False):
+# ---------------------------------------------------------------- box 2 (IMAP / SMTP)
+
+_IMAP, _FOLDERS = {}, {}
+
+def _imap():
+    c = _IMAP.get("c")
+    if c is not None:
+        try:
+            c.noop()
+            return c
+        except Exception:
+            _IMAP.pop("c", None)
+            _FOLDERS.clear()
+    c = imaplib.IMAP4_SSL("imap.gmail.com", 993)
+    c.login(box2_email(), _box2_pw())
+    _IMAP["c"] = c
+    return c
+
+def _folders(c):
+    """Gmail folder names depend on the account language: find them by special-use flags."""
+    if not _FOLDERS:
+        typ, data = c.list()
+        for line in data or []:
+            s = line.decode("ascii", "ignore") if isinstance(line, bytes) else str(line)
+            mt = re.match(r'\((?P<fl>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+"?(?P<name>.*?)"?$', s)
+            if not mt:
+                continue
+            for key, flag in (("all", "\\All"), ("sent", "\\Sent"), ("drafts", "\\Drafts")):
+                if flag.lower() in mt.group("fl").lower().split():
+                    _FOLDERS[key] = mt.group("name")
+        _FOLDERS.setdefault("all", "[Gmail]/All Mail")
+        _FOLDERS.setdefault("sent", "[Gmail]/Sent Mail")
+        _FOLDERS.setdefault("drafts", "[Gmail]/Drafts")
+    return _FOLDERS
+
+def _quote(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+def _all_mail():
+    c = _imap()
+    typ, _ = c.select(_quote(_folders(c)["all"]), readonly=True)
+    if typ != "OK":
+        raise RuntimeError("IMAP: cannot open All Mail")
+    return c
+
+def _search(c, *criteria):
+    typ, d = c.uid("SEARCH", *criteria)
+    if typ != "OK":
+        raise RuntimeError(f"IMAP search failed: {criteria}")
+    return d[0].split() if d and d[0] else []
+
+def _gm_raw(c, query):
+    return _search(c, "X-GM-RAW", _quote(query))
+
+def _thrid_of(c, uid):
+    typ, d = c.uid("FETCH", uid, "(X-GM-THRID)")
+    for item in d or []:
+        s = item.decode("ascii", "ignore") if isinstance(item, bytes) else (item[0].decode("ascii", "ignore") if item else "")
+        mt = re.search(r"X-GM-THRID (\d+)", s)
+        if mt:
+            return format(int(mt.group(1)), "x")
+    return ""
+
+def _hdr(msg, name):
+    from email.header import decode_header, make_header
+    v = msg.get(name, "") or ""
+    try:
+        return str(make_header(decode_header(v)))
+    except Exception:
+        return v
+
+def _text(msg):
+    plain, htm = "", ""
+    for part in msg.walk():
+        ct = part.get_content_type()
+        if part.get_content_maintype() == "multipart" or part.get_filename():
+            continue
+        if ct not in ("text/plain", "text/html"):
+            continue
+        try:
+            raw = part.get_payload(decode=True) or b""
+            txt = raw.decode(part.get_content_charset() or "utf-8", "ignore")
+        except Exception:
+            continue
+        if ct == "text/plain" and not plain:
+            plain = txt
+        elif ct == "text/html" and not htm:
+            htm = txt
+    if plain:
+        return plain
+    t = re.sub(r"(?is)<(script|style).*?</\1>", " ", htm)
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", t)
+    return htmllib.unescape(re.sub(r"<[^>]+>", " ", t))
+
+def _strip_quote(text):
+    out = []
+    for line in text.splitlines():
+        if line.lstrip().startswith(">") or re.match(r"^On .{5,200}wrote:\s*$", line.strip()):
+            break
+        out.append(line)
+    return "\n".join(out).strip()
+
+def _thread_msgs(tid):
+    """All messages of a thread, oldest first: dict(from, labels, msgid, text, subject)."""
+    c = _all_mail()
+    out = []
+    for u in _search(c, "X-GM-THRID", str(int(tid, 16))):
+        typ, data = c.uid("FETCH", u, "(X-GM-LABELS BODY.PEEK[])")
+        for item in data or []:
+            if not isinstance(item, tuple):
+                continue
+            meta = item[0].decode("ascii", "ignore")
+            mt = re.search(r"X-GM-LABELS \((.*?)\)", meta)
+            labels = {l.strip('"').lower() for l in re.findall(r'"[^"]*"|\S+', mt.group(1))} if mt else set()
+            msg = email.message_from_bytes(item[1])
+            out.append({"from": _hdr(msg, "From"), "labels": labels, "msgid": (msg.get("Message-ID") or "").strip(),
+                        "text": _text(msg), "subject": _hdr(msg, "Subject")})
+    return out
+
+def _is_mine(m, box):
+    return "\\sent" in m["labels"] or sender_email(box).lower() in m["from"].lower()
+
+def _snippet(text, n=200):
+    return re.sub(r"\s+", " ", _strip_quote(text)).strip()[:n]
+
+def _msgid_to_thread(msgid):
+    mid = msgid.strip("<>")
+    for _ in range(8):
+        c = _all_mail()
+        uids = _gm_raw(c, f"rfc822msgid:{mid}")
+        if uids:
+            return _thrid_of(c, uids[-1])
+        time.sleep(3)
+    return ""
+
+def _smtp_send(m):
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60) as s:
+        s.login(box2_email(), _box2_pw())
+        s.send_message(m)
+
+def _append_draft(m):
+    c = _imap()
+    typ, _ = c.append(_quote(_folders(c)["drafts"]), "(\\Draft)", imaplib.Time2Internaldate(time.time()), m.as_bytes())
+    if typ != "OK":
+        raise RuntimeError("IMAP: draft not saved")
+
+# ---------------------------------------------------------------- public API
+
+def send(to, subject, body, draft_only=False, box=1):
+    if box == 2:
+        m = _mime(to, subject, body, 2)
+        mid = email.utils.make_msgid(domain="gmail.com")
+        m["Message-ID"], m["Date"] = mid, email.utils.formatdate(localtime=True)
+        if draft_only:
+            _append_draft(m)
+            return ""
+        _smtp_send(m)
+        return _msgid_to_thread(mid)  # "" if Gmail has not indexed it yet; sync() fills it later
     s = _svc().users()
     if draft_only:
         d = s.drafts().create(userId="me", body={"message": {"raw": _raw(to, subject, body)}}).execute()
@@ -39,17 +215,33 @@ def send(to, subject, body, draft_only=False):
     m = s.messages().send(userId="me", body={"raw": _raw(to, subject, body)}).execute()
     return m["threadId"]
 
+def bounces_since(hours=24, box=None):
+    """Bounces in the last day. box=None -> all configured mailboxes together."""
+    days = max(1, hours // 24)
+    n = 0
+    if box in (None, 1):
+        r = _svc().users().messages().list(userId="me", q=f"from:mailer-daemon newer_than:{days}d").execute()
+        n += r.get("resultSizeEstimate", 0)
+    if box in (None, 2) and box2_enabled():
+        try:
+            n += len(_gm_raw(_all_mail(), f"from:mailer-daemon newer_than:{days}d"))
+        except Exception:
+            pass
+    return n
 
-def bounces_since(hours=24):
-    q = f"from:mailer-daemon newer_than:{max(1, hours // 24)}d"
-    r = _svc().users().messages().list(userId="me", q=q).execute()
-    return r.get("resultSizeEstimate", 0)
-
-
-def replies(thread_ids):
+def replies(thread_ids, box=1):
     """Return {thread_id: last reply snippet} for threads where the creator answered."""
-    s = _svc().users()
     out = {}
+    if box == 2:
+        for t in thread_ids:
+            if not t:
+                continue
+            msgs = [m for m in _thread_msgs(t) if "\\draft" not in m["labels"]]
+            theirs = [m for m in msgs if not _is_mine(m, 2)]
+            if theirs:
+                out[t] = _snippet(theirs[-1]["text"])
+        return out
+    s = _svc().users()
     for t in thread_ids:
         if not t:
             continue
@@ -62,12 +254,15 @@ def replies(thread_ids):
             out[t] = theirs[-1].get("snippet", "")
     return out
 
-
 def send_report(subject, body):
     send(C.SENDER_EMAIL, subject, body)
 
-
-def last_reply_text(thread_id):
+def last_reply_text(thread_id, box=1):
+    if box == 2:
+        msgs = [m for m in _thread_msgs(thread_id) if "\\draft" not in m["labels"]]
+        theirs = [m for m in msgs if not _is_mine(m, 2)]
+        m = (theirs or msgs)[-1]
+        return _strip_quote(m["text"])[:3000]
     th = _svc().users().threads().get(userId="me", id=thread_id, format="full").execute()
     theirs = [x for x in th["messages"] if not ({"SENT", "DRAFT"} & set(x.get("labelIds", [])))]
     msg = (theirs or th["messages"])[-1]
@@ -81,42 +276,83 @@ def last_reply_text(thread_id):
         return ""
     return walk(msg["payload"])[:3000] or msg.get("snippet", "")
 
-
-def draft_reply(thread_id, to, subject, body):
-    m = MIMEText(body, "plain", "utf-8")
-    m["to"], m["subject"] = to, subject if subject.startswith("Re:") else "Re: " + subject
-    raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
-    _svc().users().drafts().create(userId="me", body={"message": {"raw": raw, "threadId": thread_id}}).execute()
-
-
-def thread_state(thread_id):
-    """Who wrote last and when: returns dict(creator_replied, yulia_replied_after, last_from, n)."""
-    th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata",
-                                      metadataHeaders=["From"]).execute()
-    froms = []
-    for m in th.get("messages", []):
-        if "DRAFT" in m.get("labelIds", []):
-            continue
-        f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
-        mine = "SENT" in m.get("labelIds", []) or C.SENDER_EMAIL.lower() in f.lower()
-        froms.append("me" if mine else "them")
-    creator = "them" in froms
-    yulia_after = creator and froms[-1] == "me" and froms.index("them") < len(froms) - 1
-    return {"creator_replied": creator, "yulia_replied_after": yulia_after, "n": len(froms)}
-
-
-def find_sent_thread(to, subject):
-    """Thread id of our sent email to this address (used when the id was not saved)."""
-    q = f'in:sent to:{to} subject:"{subject}"'
-    r = _svc().users().messages().list(userId="me", q=q, maxResults=1).execute()
-    msgs = r.get("messages") or []
-    return msgs[0]["threadId"] if msgs else ""
-
-
-def first_message_id(thread_id):
+def first_message_id(thread_id, box=1):
+    if box == 2:
+        msgs = _thread_msgs(thread_id)
+        return msgs[0]["msgid"] if msgs else ""
     th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata",
                                       metadataHeaders=["Message-ID", "Message-Id"]).execute()
     for h in th["messages"][0]["payload"]["headers"]:
         if h["name"].lower() == "message-id":
             return h["value"]
     return ""
+
+def draft_reply(thread_id, to, subject, body, box=1):
+    subject = subject if subject.startswith("Re:") else "Re: " + subject
+    if box == 2:
+        m = MIMEText(body, "plain", "utf-8")
+        m["to"], m["from"], m["subject"] = to, f"{C.SENDER_NAME} <{box2_email()}>", subject
+        msgs = _thread_msgs(thread_id)
+        last = next((x["msgid"] for x in reversed(msgs) if x["msgid"]), "")
+        if last:
+            m["In-Reply-To"] = m["References"] = last
+        _append_draft(m)
+        return
+    m = MIMEText(body, "plain", "utf-8")
+    m["to"], m["subject"] = to, subject
+    raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
+    _svc().users().drafts().create(userId="me", body={"message": {"raw": raw, "threadId": thread_id}}).execute()
+
+def send_followup(thread_id, to, subject, body, draft_only=False, box=1):
+    """Plain-text reminder inside the same conversation, from the same mailbox as the first email."""
+    m = MIMEText(body, "plain", "utf-8")
+    m["to"], m["subject"] = to, subject
+    mid = first_message_id(thread_id, box)
+    if mid:
+        m["In-Reply-To"] = m["References"] = mid
+    if box == 2:
+        m["from"] = f"{C.SENDER_NAME} <{box2_email()}>"
+        m["Message-ID"], m["Date"] = email.utils.make_msgid(domain="gmail.com"), email.utils.formatdate(localtime=True)
+        if draft_only:
+            _append_draft(m)
+        else:
+            _smtp_send(m)
+        return
+    raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
+    payload = {"raw": raw, "threadId": thread_id}
+    s = _svc().users()
+    if draft_only:
+        s.drafts().create(userId="me", body={"message": payload}).execute()
+    else:
+        s.messages().send(userId="me", body=payload).execute()
+
+def thread_state(thread_id, box=1):
+    """Who wrote last and when: returns dict(creator_replied, yulia_replied_after, n)."""
+    if box == 2:
+        froms = ["me" if _is_mine(m, 2) else "them"
+                 for m in _thread_msgs(thread_id) if "\\draft" not in m["labels"]]
+    else:
+        th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata",
+                                          metadataHeaders=["From"]).execute()
+        froms = []
+        for m in th.get("messages", []):
+            if "DRAFT" in m.get("labelIds", []):
+                continue
+            f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
+            mine = "SENT" in m.get("labelIds", []) or C.SENDER_EMAIL.lower() in f.lower()
+            froms.append("me" if mine else "them")
+    creator = "them" in froms
+    yulia_after = creator and froms[-1] == "me" and froms.index("them") < len(froms) - 1
+    return {"creator_replied": creator, "yulia_replied_after": yulia_after, "n": len(froms)}
+
+def find_sent_thread(to, subject, box=1):
+    """Thread id of our sent email to this address (used when the id was not saved)."""
+    if box == 2:
+        subj = subject.encode("ascii", "ignore").decode().replace('"', "")
+        c = _all_mail()
+        uids = _gm_raw(c, f'in:sent to:{to} subject:"{subj}"')
+        return _thrid_of(c, uids[-1]) if uids else ""
+    q = f'in:sent to:{to} subject:"{subject}"'
+    r = _svc().users().messages().list(userId="me", q=q, maxResults=1).execute()
+    msgs = r.get("messages") or []
+    return msgs[0]["threadId"] if msgs else ""
