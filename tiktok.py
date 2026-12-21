@@ -120,7 +120,7 @@ def recent_videos(uid, count=30, pages=4):
             })
         old_enough = [v for v in vids if not v["pinned"]]
         nxt = d.get("max_cursor") or d.get("cursor")
-        if len(old_enough) >= C.MEDIAN_VIDEOS or not d.get("has_more") or not nxt or nxt == cursor:
+        if len(old_enough) >= max(C.MEDIAN_VIDEOS, getattr(C, "SCREEN_VIDEOS", 10)) or not d.get("has_more") or not nxt or nxt == cursor:
             break
         cursor = nxt
     seen, out = set(), []
@@ -130,12 +130,20 @@ def recent_videos(uid, count=30, pages=4):
     return out
 
 
-def median_views(vids):
-    pool = [v["views"] for v in vids if not v["pinned"]]   # last 5 unpinned, newest first (Yulia rule)
-    pool = pool[: C.MEDIAN_VIDEOS]
-    if len(pool) < C.MEDIAN_VIDEOS:
+def median_views(vids, n=None):
+    """Median of the last n unpinned videos, newest first. n=5 for pricing (Nadia section 4), 10 for screening (section 1)."""
+    n = n or C.MEDIAN_VIDEOS
+    pool = [v["views"] for v in vids if not v["pinned"]]
+    pool = pool[:n]
+    if len(pool) < n:
         return None
     return statistics.median(pool)
+
+
+def screen_median(vids):
+    """Screening median: last 10 unpinned videos (Nadia section 1); falls back to the 5-video median if fewer than 10 exist."""
+    m = median_views(vids, getattr(C, "SCREEN_VIDEOS", 10))
+    return m if m is not None else median_views(vids)
 
 
 P_SEARCH_USER = "/v1/search/user"
@@ -191,7 +199,7 @@ def _install_send_precheck():
         for n, r in orig():
             try:
                 h = str(r[1]).lstrip("@")
-                live = median_views(recent_videos(profile(h)["uid"]))
+                live = screen_median(recent_videos(profile(h)["uid"]))
                 if live is not None and live < C.MEDIAN_MIN:
                     crm.mark_queue(n, "removed")
                     print(f"  precheck: @{h} live median {live:.0f} < {C.MEDIAN_MIN}, removed from queue", flush=True)
@@ -208,3 +216,26 @@ try:
     _install_send_precheck()
 except Exception as _e:
     print("send precheck not installed:", _e, flush=True)
+
+
+def _install_screen10():
+    """Screening (filters.full_check) uses the median of the last 10 videos; pricing keeps the last 5 (Nadia rules)."""
+    import filters
+    orig = filters.full_check
+    if getattr(orig, "_screen10", False):
+        return
+
+    def full_check(p, med, vids, *a, **k):
+        try:
+            m10 = median_views(vids, getattr(C, "SCREEN_VIDEOS", 10))
+        except Exception:
+            m10 = None
+        return orig(p, m10 if m10 is not None else med, vids, *a, **k)
+    full_check._screen10 = True
+    filters.full_check = full_check
+
+
+try:
+    _install_screen10()
+except Exception as _e:
+    print("screen10 not installed:", _e, flush=True)
