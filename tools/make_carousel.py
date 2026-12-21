@@ -156,6 +156,25 @@ def compose(raw, s, icon):
         if s.get("sticker") and icon is not None:
             tile = icon_tile(icon, 150, rotate=6, border=8)
             img.alpha_composite(tile, (W - mx - tile.width, y + 36))
+    elif lay == "plaque":
+        d = ImageDraw.Draw(img)
+        ft, fb = font(66, 700), font(46, 600)
+        tl = wrap(d, s["title"], ft, W - 2 * mx - 60)
+        y = int(H * float(s.get("y", 0.34)))
+        if s.get("icon") and icon is not None:
+            isz = int(W * 0.2)
+            img.alpha_composite(icon_tile(icon, isz), ((W - isz) // 2, int(H * 0.12)))
+        lh, pad = 96, 26
+        for ln in tl:
+            tw = d.textlength(ln, font=ft)
+            x0 = (W - tw) / 2 - pad
+            d.rounded_rectangle((x0, y, x0 + tw + 2 * pad, y + lh), radius=22, fill=(255, 255, 255, 255))
+            d.text(((W - tw) / 2, y + 8), ln, font=ft, fill=(0, 0, 0, 255))
+            y += lh - 8
+        y += 60
+        for para in s["body"].split("|"):
+            y = draw_lines(img, wrap(d, para, fb, W - 2 * mx), fb, y, WHITE, 62, shadow=60)
+            y += 10
     elif lay == "app":
         d = ImageDraw.Draw(img)
         size = int(W * 0.18)
