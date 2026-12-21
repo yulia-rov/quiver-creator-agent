@@ -139,7 +139,7 @@ def compose(raw, s, icon):
                 break
             size -= 4
         lh = int(size * 1.18)
-        y = int(H * 0.40 - lh * len(lines) / 2)
+        y = int(H * float(s.get("y", 0.40)) - lh * len(lines) / 2)
         img = soft_top_gradient(img, int(H * 0.2), int(H * 0.6), 55)
         draw_lines(img, lines, f, y, col, lh)
     elif lay == "item":
