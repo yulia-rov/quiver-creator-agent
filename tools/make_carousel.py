@@ -132,10 +132,10 @@ def compose(raw, s, icon):
         col = {"yellow": YELLOW, "lilac": LILAC}.get(s.get("color", "yellow"), YELLOW)
         d = ImageDraw.Draw(img)
         size = 116
-        while size > 60:
-            f = font(size, 600)
+        while size > int(s.get("min_size", 60)):
+            f = font(size, int(s.get("weight", 600)))
             lines = wrap(d, s["text"], f, W - 2 * mx)
-            if len(lines) <= 4:
+            if len(lines) <= int(s.get("max_lines", 4)):
                 break
             size -= 4
         lh = int(size * 1.18)
