@@ -1,0 +1,107 @@
+import os, json, time, re, requests
+H = "tokapi-mobile-version.p.rapidapi.com"
+HD = {"x-rapidapi-key": os.environ["RAPIDAPI_KEY"], "x-rapidapi-host": H}
+SEEDS = ["sofia.garcia.st", "reel.magic.mama", "menopause.survival", "daniamurray"]
+OURS = ["quiver.claire", "quiver.mia", "quiver.linda"]
+QUERIES = ["perimenopause", "perimenopause symptoms", "menopause tips", "postpartum", "postpartum mom", "pelvic floor", "women over 40"]
+OUT = "assets/hooks"; os.makedirs(OUT + "/img", exist_ok=True)
+NOW = time.time(); calls = 0
+
+def get(path, **pr):
+    global calls; calls += 1
+    try:
+        r = requests.get(f"https://{H}{path}", headers=HD, params=pr, timeout=25)
+        return r.json() if r.status_code == 200 else {}
+    except Exception as e:
+        print("err", path, e); return {}
+
+def find(o, key):
+    if isinstance(o, dict):
+        if key in o: return o[key]
+        for v in o.values():
+            r = find(v, key)
+            if r: return r
+    elif isinstance(o, list):
+        for v in o:
+            r = find(v, key)
+            if r: return r
+
+def discover():
+    out = {}
+    for q in QUERIES:
+        d = get("/v1/search/user", keyword=q, count=20, offset=0)
+        for it in d.get("user_list") or []:
+            u = it.get("user_info") or it
+            h, uid = u.get("unique_id"), u.get("uid")
+            if h and uid: out[h] = {"uid": uid, "bio": (u.get("signature") or "")[:150], "followers": u.get("follower_count")}
+        time.sleep(0.5)
+    return out
+
+def feed(uid):
+    posts, cur = [], 0
+    for _ in range(2):
+        d = get(f"/v1/post/user/{uid}/posts", count=30, offset=cur, max_cursor=cur, region="US")
+        posts += d.get("aweme_list") or []
+        cur = d.get("max_cursor") or cur + 30
+        if not d.get("has_more"): break
+        time.sleep(0.5)
+    return posts
+
+def row(h, p):
+    st = p.get("statistics") or {}; v = max(st.get("play_count") or 0, 1)
+    img = p.get("image_post_info") or {}
+    imgs = img.get("images") or []
+    url = find(imgs[0], "url_list") if imgs else None
+    return {"h": h, "id": p.get("aweme_id"), "photo": bool(imgs), "slides": len(imgs), "views": v,
+            "like": round(100 * (st.get("digg_count") or 0) / v, 1), "save": round(100 * (st.get("collect_count") or 0) / v, 1),
+            "age": round((NOW - (p.get("create_time") or NOW)) / 86400, 1), "desc": (p.get("desc") or "")[:160],
+            "link": f"https://www.tiktok.com/@{h}/photo/{p.get('aweme_id')}", "img": url[0] if url else None}
+
+cands = {h: {"uid": None} for h in SEEDS}
+found = discover()
+for h, v in found.items():
+    if h not in cands and h not in OURS: cands[h] = v
+for h in OURS: cands.pop(h, None)
+rows, accts = [], {}
+for h, v in list(cands.items())[:30]:
+    uid = v.get("uid") or get(f"/v1/user/username/{h}").get("uid")
+    if not uid: continue
+    rs = [row(h, p) for p in feed(uid)]
+    ph = [r for r in rs if r["photo"] and r["age"] <= 60 and r["views"] > 1]
+    if not ph: continue
+    vs = sorted(r["views"] for r in ph)
+    accts[h] = {"bio": v.get("bio", ""), "followers": v.get("followers"), "photos": len(ph), "median": vs[len(vs)//2],
+                "best": vs[-1], "save_med": sorted(r["save"] for r in ph)[len(ph)//2], "like_med": sorted(r["like"] for r in ph)[len(ph)//2]}
+    for r in ph:
+        r["boost"] = r["views"] >= 50000 and r["like"] < 1
+        rows.append(r)
+ours = {}
+for h in OURS:
+    uid = get(f"/v1/user/username/{h}").get("uid")
+    if uid: ours[h] = [row(h, p) for p in feed(uid)]
+good = [r for r in rows if not r["boost"] and r["views"] >= 3000]
+good.sort(key=lambda r: -(r["save"] * 2 + r["like"] * 0.3) * min(r["views"], 200000) ** 0.5)
+top = good[:12]
+for r in top:
+    if r["img"]:
+        try:
+            b = requests.get(r["img"], timeout=25).content
+            if len(b) > 2000: open(f"{OUT}/img/{r['id']}.jpg", "wb").write(b); r["file"] = f"{OUT}/img/{r['id']}.jpg"
+        except Exception as e: print("img", e)
+keep = {r["id"] for r in top}
+for f in os.listdir(OUT + "/img"):
+    if f.split(".")[0] not in keep: os.remove(f"{OUT}/img/{f}")
+json.dump({"date": time.strftime("%Y-%m-%d"), "accounts": accts, "top": top, "ours": ours, "calls": calls}, open(OUT + "/radar.json", "w"), indent=1)
+md = [f"# Hook radar {time.strftime('%Y-%m-%d')} (api calls {calls}, photo posts {len(rows)}, accounts {len(accts)})", "",
+      "Ranking: save% and like% weighted, boosted posts excluded (views>=50k and like<1%).", "", "## Top carousels", "",
+      "| # | @ | views | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|"]
+for i, r in enumerate(top, 1):
+    md.append(f"| {i} | {r['h']} | {r['views']} | {r['like']} | {r['save']} | {r['age']} | {r['slides']} | {r['link']} | {re.sub(chr(10), ' ', r['desc'])[:60]} | {r.get('file','')} |")
+md += ["", "## Accounts", "", "| @ | followers | photo posts | median views | best | save% med | like% med | bio |", "|---|---|---|---|---|---|---|---|"]
+for h, a in sorted(accts.items(), key=lambda x: -x[1]["median"]):
+    md.append(f"| {h} | {a['followers']} | {a['photos']} | {a['median']} | {a['best']} | {a['save_med']} | {a['like_med']} | {re.sub(chr(10), ' ', a['bio'])} |")
+md += ["", "## Our accounts", ""]
+for h, rs in ours.items():
+    md.append(f"- @{h}: " + (", ".join(f"{r['views']} views / save {r['save']}% / {r['link']}" for r in rs[:5]) or "no posts found"))
+open(OUT + "/radar.md", "w").write("\n".join(md) + "\n")
+print("done", calls, len(rows), len(accts), len(top))
