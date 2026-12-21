@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "find / send / report / morning / afternoon"
+        description: "find / send / report / morning / afternoon / boxtest / backlog"
         required: true
         default: "find"
       max_calls:
@@ -18,7 +18,7 @@ on:
         description: "how many creators to find (test: 3; 60 = full daily plan, 70+70)"
         default: "60"
 concurrency:
-  group: quiver-agent${{ inputs.step == 'boxtest' && '-test' || '' }}
+  group: quiver-agent${{ (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || '' }}
   cancel-in-progress: false
 jobs:
   run:
