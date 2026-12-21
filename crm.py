@@ -39,12 +39,16 @@ def known_handles_and_emails():
 def queue_ws():
     sh = _client()
     try:
-        return sh.worksheet(QUEUE_TAB)
+        ws = sh.worksheet(QUEUE_TAB)
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(QUEUE_TAB, rows=2000, cols=12)
-        ws.update("A1:L1", [["date", "handle", "name", "email", "followers", "median",
-                             "views/followers", "subject", "body", "status", "sent_at", "thread_id"]])
+        ws = sh.add_worksheet(QUEUE_TAB, rows=2000, cols=13)
+        ws.update("A1:M1", [["date", "handle", "name", "email", "followers", "median",
+                             "views/followers", "subject", "body", "status", "sent_at", "thread_id", "mailbox"]])
         return ws
+    if ws.col_count < 13: # column M = which mailbox sent the email (1 or 2; empty = 1)
+        ws.add_cols(13 - ws.col_count)
+        ws.update("M1", [["mailbox"]])
+    return ws
 
 
 def add_to_queue(items):
@@ -63,9 +67,12 @@ def queued_today():
     return [(n + 1, r) for n, r in enumerate(rows) if n and len(r) > 9 and r[9] == "queued"]
 
 
-def mark_queue(row_no, status, thread_id=""):
+def mark_queue(row_no, status, thread_id="", box=None):
     now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-    queue_ws().update(f"J{row_no}:L{row_no}", [[status, now, thread_id]])
+    if box:
+        queue_ws().update(f"J{row_no}:M{row_no}", [[status, now, thread_id, str(box)]])
+    else:
+        queue_ws().update(f"J{row_no}:L{row_no}", [[status, now, thread_id]])
 
 
 def _ensure_rows(ws, row):
@@ -73,7 +80,7 @@ def _ensure_rows(ws, row):
         ws.add_rows(max(1000, row - ws.row_count))
 
 
-def add_sent_to_crm(r):
+def add_sent_to_crm(r, mailbox="yulia@beachheadapps.com"):
     """r = queue row. Writes to the first empty row of Creators (explicit range, never A1)."""
     ws = _client().worksheet(TAB)
     next_row = len(ws.col_values(1)) + 1
@@ -81,7 +88,7 @@ def add_sent_to_crm(r):
     today = datetime.date.today().isoformat()
     remind = ""  # filled when the follow-up is actually sent
     ws.update(f"A{next_row}:N{next_row}", [[
-        r[1], "", r[4], r[5], r[6], "", "", r[3], "yulia@beachheadapps.com",
+        r[1], "", r[4], r[5], r[6], "", "", r[3], mailbox,
         "Sent", today, remind, "", "added by agent"]], value_input_option="USER_ENTERED")
 
 
