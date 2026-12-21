@@ -4,7 +4,7 @@
 
 | post | age d | views | +24h | like% | save% | verdict |
 |---|---|---|---|---|---|---|
-| https://www.tiktok.com/@quiver.claire/photo/7721856452016622887 | 0.1 | 66 | n/a | 0.0 | 0.0 | wait (<1 day old) |
+| https://www.tiktok.com/@quiver.claire/photo/7721856452016622887 | 0.1 | 68 | n/a | 0.0 | 0.0 | wait (<1 day old) |
 
 ## @quiver.mia
 
