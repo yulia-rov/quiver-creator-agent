@@ -387,19 +387,42 @@ def followups():
         time.sleep(random.uniform(20, 60))
 
 
-CLASSIFY = """Classify this creator reply to a paid collab email. Return one word:
-YES (agrees / interested), PRICE (names a rate or asks budget), NO (declines), AGENCY (manager/agency/UGC rate card), QUESTION.
+CLASSIFY = """Classify this creator reply to our paid collab email (we asked her rate for one short video).
+Return ONLY JSON: {{"kind": K, "conf": 0.0-1.0, "agency_like": bool, "many_paid": bool}}
+K is one of:
+YES = clearly agrees to OUR terms or to the price we named (not just "interested")
+PRICE = names a rate, package or asks our budget
+INTEREST = interested / asks for details but names no price
+NO = declines politely or says not interested / can't
+AGENCY = manager/agency/talent team answers, or sends a UGC rate card / media kit
+QUESTION = asks something specific about the app, terms or us
+OTHER = auto-reply, out of office, unclear, only an attachment or image
+agency_like = email/signature looks like an agency; many_paid = she says she does many paid partnerships.
 Reply: {t}"""
 
 
 def classify(text):
-    m = writer.client.messages.create(model=writer.MODEL, max_tokens=2000,
-        messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
-    w = re.sub(r"[^A-Z]", " ", _txt(m).upper()).split()
-    for k in ("YES", "PRICE", "NO", "AGENCY", "QUESTION"):
-        if k in w:
-            return k
-    return "QUESTION"
+    """Returns dict(kind, conf, agency_like, many_paid). Unknown or broken answer -> OTHER, conf 0 (goes to Yulia)."""
+    out = {"kind": "OTHER", "conf": 0.0, "agency_like": False, "many_paid": False}
+    try:
+        m = writer.client.messages.create(model=writer.MODEL, max_tokens=2000,
+            messages=[{"role": "user", "content": CLASSIFY.format(t=text[:2000])}])
+        t = _txt(m)
+        d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+        k = str(d.get("kind", "OTHER")).upper()
+        if k in ("YES", "PRICE", "INTEREST", "NO", "AGENCY", "QUESTION", "OTHER"):
+            out.update(kind=k, conf=float(d.get("conf", 0)),
+                       agency_like=bool(d.get("agency_like")), many_paid=bool(d.get("many_paid")))
+    except Exception:
+        traceback.print_exc()
+    return out
+
+
+THANKS_NO = ("Hi {first}, totally understand, and thank you for taking a look and for letting me know! "
+             "If anything changes down the road, the door is always open. Wishing you a lovely holiday season!\n\nYulia")
+DECLINE_AGENCY = ("Hi {first}, thank you for getting back to me! We're a tiny family company and, at this stage, "
+                  "we can only work with creators directly, so we'll have to pass for now. "
+                  "Wishing you and your creators a great season!\n\nYulia")
 
 
 def sync():
@@ -429,7 +452,7 @@ def sync():
             traceback.print_exc(); continue
         if st["creator_replied"] and r[9] in ("sent", "followed up"):
             txt = gmail.last_reply_text(r[11], box=_box_of(r))
-            kind = "NO" if re.search(r"\b(stop|unsubscribe|remove me|don'?t (email|contact))\b", txt, re.I) else classify(txt)
+            kind = "NO" if re.search(r"\b(stop|unsubscribe|remove me|don'?t (email|contact))\b", txt, re.I) else "REPLY"
             status = {"NO": "Declined"}.get(kind, "In talk")
             crm.update_creator(r[1], status=status, note=f"{today}: replied ({kind})")
             ws.update(f"J{n + 1}", [["declined" if kind == "NO" else "replied"]])
@@ -446,6 +469,53 @@ def sync():
             ws.update(f"J{n + 1}", [["closed"]])
             changes.append(f"{r[1]}: нет ответа после фолоу-апа → Closed")
     return changes
+
+
+def _first(r):
+    n = (r[2] or r[1]).lstrip("@").split()[0] if (r[2] or r[1]) else "there"
+    return n.capitalize() if n.islower() else n
+
+
+def _act_on_reply(r, n, tid, full, info, ws):
+    """One creator reply -> action. Variant B: only declines/agency are sent by the agent (and only if AUTO_REPLY=1);
+    prices, yes, questions and anything unclear are drafts for Yulia. Returns (action, note)."""
+    k, conf, box = info["kind"], info["conf"], _box_of(r)
+    handle, to, subj = r[1], r[3], r[7]
+    auto_ok = C.AUTO_REPLY and not DRY and conf >= 0.85
+    flags = [x for x, v in (("похоже на агентство", info["agency_like"]),
+                            ("много платных коллабораций → дороже", info["many_paid"])) if v]
+    if k in ("NO", "AGENCY"):
+        body = (THANKS_NO if k == "NO" else DECLINE_AGENCY).format(first=_first(r))
+        status = "Declined"
+        if auto_ok:
+            gmail.send_followup(tid, to, "Re: " + subj if not subj.startswith("Re:") else subj, body, box=box)
+            ws.update(f"J{n}", [["declined"]])
+            crm.update_creator(handle, status=status, note=f"{datetime.date.today()}: {k}, agent sent a polite decline")
+            return "auto", f"{k}: отправлен вежливый отказ"
+        gmail.draft_reply(tid, to, subj, body, box=box)
+        ws.update(f"J{n}", [["reply drafted"]])
+        crm.update_creator(handle, note=f"{datetime.date.today()}: {k} (draft decline waiting)")
+        return "wait", f"{k}: черновик отказа (отправьте или удалите)" + (", " + ", ".join(flags) if flags else "")
+    body = writer.reply_draft(handle, r[5], r[4], full)
+    gmail.draft_reply(tid, to, subj, body, box=box)
+    ws.update(f"J{n}", [["reply drafted"]])
+    if k == "YES" and conf >= 0.8:
+        crm.update_creator(handle, status="Agreed", note=f"{datetime.date.today()}: agreed (agent), draft waiting")
+        ws.update(f"J{n}", [["agreed"]])
+        try:
+            crm.highlight_creator(handle)
+        except Exception:
+            traceback.print_exc()
+        try:
+            gmail.send_report(f"✅ Согласилась: {handle}",
+                              f"{handle} ({to}) согласилась.\nЕё письмо:\n{full[:600]}\n\n"
+                              "Черновик ответа лежит в Gmail → Черновики. Строка в CRM помечена Agreed и подсвечена зелёным.")
+        except Exception:
+            traceback.print_exc()
+        return "agreed", "согласие, черновик ответа готов"
+    label = {"PRICE": "назвала цену", "INTEREST": "интерес, цены нет", "QUESTION": "вопрос", "YES": "возможное согласие, проверьте",
+             "OTHER": "неясно / автоответ"}.get(k, k)
+    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "")
 
 
 def report():
@@ -480,20 +550,31 @@ def report():
              f"Почему отсеяны: {st.get('reasons', {})}",
              f"Лучшие хештеги (всего подходящих): {st.get('top_tags', [])}", "",
              f"Новые ответы (всего ответили: {len(answered)}):"]
+    agreed, auto_sent, waiting = [], [], []
     for t, snip in answered.items():
         r = by_tid.get(t)
-        if not r or r[9] != "replied":   # draft only for new, not yet answered replies
+        if not r or r[9] != "replied":   # only new, not yet handled replies
             continue
         lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
-        if True:
-            try:
-                full = gmail.last_reply_text(t, box=_box_of(r))
-                body = writer.reply_draft(r[1], r[5], r[4], full)
-                gmail.draft_reply(t, r[3], r[7], body, box=_box_of(r))
-                n = next(i for i, x in enumerate(rows) if x is r) + 2
-                ws.update(f"J{n}", [["reply drafted"]])
-            except Exception:
-                traceback.print_exc()
+        try:
+            n = next(i for i, x in enumerate(rows) if x is r) + 2
+            full = gmail.last_reply_text(t, box=_box_of(r))
+            act, note = _act_on_reply(r, n, t, full, classify(full), ws)
+            {"agreed": agreed, "auto": auto_sent}.get(act, waiting).append(f"{r[1]}: {note}")
+        except Exception:
+            traceback.print_exc()
+            waiting.append(f"{r[1]}: ошибка обработки, прочитайте письмо сами")
+    cnt = {}
+    for r in rows:
+        cnt[r[9]] = cnt.get(r[9], 0) + 1
+    funnel = [("Отправлено (всего в очереди)", sum(v for k, v in cnt.items() if k not in ("queued", "error", "removed"))),
+              ("Ответили (в работе)", cnt.get("replied", 0) + cnt.get("reply drafted", 0) + cnt.get("yulia replied", 0)),
+              ("Согласились", cnt.get("agreed", 0)), ("Отказали", cnt.get("declined", 0)),
+              ("Закрыты без ответа", cnt.get("closed", 0))]
+    lines += ["", "Статус воронки:"] + [f"- {a}: {b}" for a, b in funnel]
+    lines += ["", f"✅ Согласились сегодня ({len(agreed)}):"] + ([f"- {x}" for x in agreed] or ["- нет"])
+    lines += ["", f"⏳ Ждут вашего решения ({len(waiting)}):"] + ([f"- {x}" for x in waiting] or ["- нет"])
+    lines += ["", f"🤖 Агент сам ответил ({len(auto_sent)}):"] + ([f"- {x}" for x in auto_sent] or ["- нет"])
     lines += ["", "Изменения в CRM:"] + ([f"- {c}" for c in changes] or ["- нет"])
     pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
     lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
@@ -502,7 +583,7 @@ def report():
     lines += ["", f"Отправлено за 24 часа: ящик 1 — {len(sent_today) - n2}, ящик 2 — {n2}"]
     lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики того ящика, куда пришёл ответ"
               f" (ящик 1: {C.SENDER_EMAIL}, ящик 2: {gmail.box2_email() or 'не подключён'}). Отправляете вы."]
-    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {sum(1 for t in answered if by_tid.get(t) and by_tid[t][9] == 'replied')} новых ответов", "\n".join(lines))
+    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(agreed) + len(waiting) + len(auto_sent)} новых ответов, согласились: {len(agreed)}", "\n".join(lines))
 
 
 DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]
