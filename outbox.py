@@ -3,7 +3,7 @@ deploy.py run, every 15 minutes) sends them from the main mailbox inside the rig
 Tab layout, row 1 = header, from row 2: A handle (without @), B body, C status, D result.
 Status 'send' = send now, 'draft' = only save a Gmail draft. Anything else is ignored.
 Only mailbox 1 (yulia@beachheadapps.com) via the Gmail API."""
-import os, json, base64, datetime, subprocess, sys, traceback
+import os, re, json, base64, datetime, subprocess, sys, traceback
 import email.utils
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -75,7 +75,85 @@ def _send_one(s, me, handle, body, draft):
     return f"sent to thread {tid}"
 
 
+def _send_box2(handle, body, draft):
+    """Mailbox 2 (y.ravavaya) via IMAP lookup + SMTP, inside the same Gmail thread."""
+    import gmail
+    c = gmail._all_mail()
+    uids = gmail._gm_raw(c, f'in:anywhere subject:"@{handle}"')
+    tids = []
+    for u in uids:
+        t = gmail._thrid_of(c, u)
+        if t and t not in tids:
+            tids.append(t)
+    if len(tids) != 1:
+        raise RuntimeError(f"expected 1 thread for @{handle} in box 2, found {len(tids)}")
+    tid = tids[0]
+    msgs = [m for m in gmail._thread_msgs(tid) if "\\draft" not in m["labels"]]
+    theirs = [m for m in msgs if not gmail._is_mine(m, 2)]
+    if not theirs:
+        raise RuntimeError("no message from the creator in the thread")
+    to = email.utils.parseaddr(theirs[-1]["from"])[1]
+    subj = msgs[0]["subject"]
+    subj = subj if subj.lower().startswith("re:") else "Re: " + subj
+    last = next((x["msgid"] for x in reversed(msgs) if x["msgid"]), "")
+    m = MIMEMultipart("alternative")
+    m.attach(MIMEText(body, "plain", "utf-8"))
+    m.attach(MIMEText(gmail._html(body), "html", "utf-8"))
+    m["to"], m["from"], m["subject"] = to, f"Yulia <{gmail.box2_email()}>", subj
+    m["Message-ID"], m["Date"] = email.utils.make_msgid(domain="gmail.com"), email.utils.formatdate(localtime=True)
+    if last:
+        m["In-Reply-To"] = m["References"] = last
+    if draft:
+        gmail._append_draft(m)
+        return f"draft saved in box 2 thread {tid}"
+    gmail._smtp_send(m)
+    return f"sent from box 2 to thread {tid}"
+
+
+SCAN_TAB = "Agent inbox"
+_NOISE = ("reacted via gmail", "auto reply", "automatic reply", "out of office", "autoreply")
+
+
+def scan():
+    """Tab 'Agent inbox': put 'scan' (box 2) / 'scan1' (box 1) / 'scan both' in A1 -> unanswered creator threads are listed."""
+    import gspread
+    from google.oauth2.service_account import Credentials
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    creds = Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    sh = gspread.authorize(creds).open_by_key(SHEET_ID)
+    try:
+        ws = sh.worksheet(SCAN_TAB)
+    except gspread.WorksheetNotFound:
+        return
+    cmd = (ws.acell("A1").value or "").strip().lower()
+    if not cmd.startswith("scan"):
+        return
+    ws.update("A1", [["scanning"]])
+    boxes = [1, 2] if "both" in cmd else ([1] if cmd.startswith("scan1") else [2])
+    import gmail
+    rows = [["box", "handle", "from", "messages", "last message (cut)"]]
+    for b in boxes:
+        try:
+            for x in gmail.unanswered(b, days=14, limit=100):
+                low = (x["text"] + " " + x["subject"]).lower()
+                if any(k in low for k in _NOISE):
+                    continue
+                h = re.search(r"@([\w.]+)", x["subject"])
+                rows.append([b, h.group(1) if h else x["subject"][:40], x["frm"][:60], x["n"],
+                             re.sub(r"\s+", " ", x["text"])[:900]])
+        except Exception as e:
+            traceback.print_exc()
+            rows.append([b, "ERROR", str(e)[-200:], 0, ""])
+    ws.batch_clear(["A2:E500"])
+    ws.update("A2", rows[1:] or [["", "none", "", "", ""]])
+    ws.update("A1", [["done " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")]])
+
+
 def run():
+    try:
+        scan()
+    except Exception:
+        traceback.print_exc()
     ws = _ws()
     if ws is None:
         return
@@ -84,8 +162,7 @@ def run():
     if not todo:
         print("outbox: nothing to send")
         return
-    s = _svc()
-    me = s.getProfile(userId="me").execute()["emailAddress"]
+    s = me = None
     now = lambda: datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     for n, r in todo:
         handle = r[0].strip().lstrip("@")
@@ -94,7 +171,13 @@ def run():
         try:
             if not handle or not r[1].strip():
                 raise RuntimeError("empty handle or body")
-            info = _send_one(s, me, handle, r[1].strip(), draft)
+            if len(r) > 4 and r[4].strip() == "2":
+                info = _send_box2(handle, r[1].strip(), draft)
+            else:
+                if s is None:
+                    s = _svc()
+                    me = s.getProfile(userId="me").execute()["emailAddress"]
+                info = _send_one(s, me, handle, r[1].strip(), draft)
             ws.update(f"C{n}:D{n}", [["drafted" if draft else "sent", f"{now()}: {info}"]])
         except Exception as e:
             traceback.print_exc()
