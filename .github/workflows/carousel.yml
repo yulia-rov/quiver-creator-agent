@@ -1,0 +1,28 @@
+name: carousel
+on:
+  workflow_dispatch:
+    inputs:
+      spec:
+        description: "Carousel spec JSON (style + slides)"
+        required: true
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Generate photos and composite text
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          SPEC: ${{ inputs.spec }}
+        run: |
+          printf '%s' "$SPEC" > spec.json
+          python3 tools/make_carousel.py --spec spec.json --out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: carousel
+          path: out
+          retention-days: 7
