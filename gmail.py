@@ -356,3 +356,56 @@ def find_sent_thread(to, subject, box=1):
     r = _svc().users().messages().list(userId="me", q=q, maxResults=1).execute()
     msgs = r.get("messages") or []
     return msgs[0]["threadId"] if msgs else ""
+
+
+# ---------------------------------------------------------------- unanswered creator threads (read-only)
+
+def _gmail_body(msg):
+    def walk(part):
+        if part.get("mimeType") == "text/plain" and part.get("body", {}).get("data"):
+            return base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", "ignore")
+        for p in part.get("parts", []) or []:
+            t = walk(p)
+            if t:
+                return t
+        return ""
+    return walk(msg["payload"]) or msg.get("snippet", "")
+
+def unanswered(box=1, days=30, limit=100):
+    """Quiver/Collab threads of the last N days whose last real message is from the other side (nobody answered).
+    Returns list of dict(tid, frm, subject, text, n). Read-only."""
+    q = (f"in:inbox newer_than:{days}d subject:(quiver OR collab) "
+         "-category:promotions -category:social -category:updates -category:forums")
+    out = []
+    if box == 2:
+        c = _all_mail()
+        seen = set()
+        for u in reversed(_gm_raw(c, q)):
+            tid = _thrid_of(c, u)
+            if not tid or tid in seen:
+                continue
+            seen.add(tid)
+            msgs = [m for m in _thread_msgs(tid) if "\\draft" not in m["labels"]]
+            if not msgs or _is_mine(msgs[-1], 2):
+                continue
+            m = msgs[-1]
+            out.append({"tid": tid, "frm": m["from"], "subject": msgs[0]["subject"],
+                        "text": _strip_quote(m["text"])[:2000], "n": len(msgs)})
+            if len(out) >= limit:
+                break
+        return out
+    s = _svc().users()
+    r = s.threads().list(userId="me", q=q, maxResults=limit).execute()
+    for t in r.get("threads", []) or []:
+        th = s.threads().get(userId="me", id=t["id"], format="full").execute()
+        msgs = [m for m in th.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
+        if not msgs:
+            continue
+        last = msgs[-1]
+        hd = lambda m, n: next((h["value"] for h in m["payload"]["headers"] if h["name"].lower() == n.lower()), "")
+        frm = hd(last, "From")
+        if "SENT" in last.get("labelIds", []) or C.SENDER_EMAIL.lower() in frm.lower():
+            continue
+        out.append({"tid": t["id"], "frm": frm, "subject": hd(msgs[0], "Subject"),
+                    "text": _strip_quote(_gmail_body(last))[:2000], "n": len(msgs)})
+    return out
