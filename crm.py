@@ -113,6 +113,15 @@ def update_creator(handle, status=None, reminder=None, note=None):
         ws.update(f"N{row}", [[(old + " | " if old else "") + note]])
 
 
+def highlight_creator(handle, rgb=(0.72, 0.88, 0.72)):
+    """Colour the whole Creators row (A:N) so Yulia sees it at once."""
+    ws, row = creators_row(handle)
+    if not row:
+        return
+    r, g, b = rgb
+    ws.format(f"A{row}:N{row}", {"backgroundColor": {"red": r, "green": g, "blue": b}})
+
+
 # ---- Learning memory: tag stats + profiles already checked ----
 TAGS_TAB, SEEN_TAB = "Agent tags", "Agent seen"
 
