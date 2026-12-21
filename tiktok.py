@@ -118,7 +118,7 @@ def recent_videos(uid, count=30, pages=4):
                 "age_days": (now - (p.get("create_time") or now)) / 86400,
                 "url": p.get("share_url") or "",
             })
-        old_enough = [v for v in vids if not v["pinned"] and v["age_days"] > C.MIN_VIDEO_AGE_DAYS]
+        old_enough = [v for v in vids if not v["pinned"]]
         nxt = d.get("max_cursor") or d.get("cursor")
         if len(old_enough) >= C.MEDIAN_VIDEOS or not d.get("has_more") or not nxt or nxt == cursor:
             break
@@ -131,7 +131,7 @@ def recent_videos(uid, count=30, pages=4):
 
 
 def median_views(vids):
-    pool = [v["views"] for v in vids if not v["pinned"] and v["age_days"] > C.MIN_VIDEO_AGE_DAYS]
+    pool = [v["views"] for v in vids if not v["pinned"]]   # last 5 unpinned, newest first (Yulia rule)
     pool = pool[: C.MEDIAN_VIDEOS]
     if len(pool) < C.MEDIAN_VIDEOS:
         return None

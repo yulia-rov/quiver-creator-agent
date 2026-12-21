@@ -101,26 +101,81 @@ def check_compliment(c, caps):
     return c
 
 
-NADIA = """You are Yulia from Quiver (tiny family app company, my sister and I). Draft a short reply email
-to a TikTok creator who answered our collab email. Rules (Nadia Zueva's method, never break):
-- BASE price = creator median views (last 30 days, no pinned) x $2 per 1000 views; up to $5 per 1000 only for strong US audience.
-  US creators rarely accept $25; $50 base is acceptable only if median >= 10,000.
-- BONUS on top: +$25 per full 25,000 organic views counted on day 14, cap $500 total per video.
-- Their ask vs our ceiling (ceiling = base above): ask <= ceiling: say yes (once ask a small discount for a series or full prepayment).
-  ask up to 1.7x ceiling: offer our ceiling. ask up to 3x: our ceiling for fewer videos / lower base + bonus.
-  ask > 3x ceiling: one-sentence warm decline citing our stage (not their price), door open.
-- Max two negotiation rounds. Before any payment ask for TikTok Analytics screenshots: audience by country AND by age.
-- If they are a manager/agency or send a rate card/media kit: polite decline.
-- Never mention usage rights, Spark/paid ads, draft approval, CPI, PayPal fees, IVF or health details.
-- English, warm, under 120 words, sign "Yulia".
-Creator: @{handle}, median views {median}, followers {followers}.
-Their reply: {reply}
-Return only the email body."""
+import config as C
+
+ASK_PROMPT = """Creator reply email below. Find the price she asks for ONE short video. Return JSON only:
+{{"ask_usd": number or null, "package": true/false}}
+Convert to US dollars roughly (GBP x1.3, EUR x1.1, AED x0.27, XOF x0.0017, CAD x0.73, AUD x0.65). If only a package price for several videos is given,
+divide by the number of videos. If no price is named, null.
+Reply: {t}"""
+
+
+def ask_usd(reply):
+    try:
+        m = client.messages.create(model=MODEL, max_tokens=500, messages=[{"role": "user", "content": ASK_PROMPT.format(t=reply[:2500])}])
+        t = _txt(m)
+        d = json.loads(t[t.find("{"): t.rfind("}") + 1])
+        v = d.get("ask_usd")
+        return float(v) if v is not None else None
+    except Exception as e:
+        print("  ask parse failed:", e, flush=True)
+        return None
+
+
+def decide(median, ask):
+    """Nadia ratio bands. Returns (decision, ceiling_usd, ratio). Decision is made by code, never by the model.
+    value = (median / 3) / 1000 * USD_PER_1000_US_VIEWS (optimistic: 100% US audience)."""
+    if median is None or median < C.MEDIAN_MIN:
+        return "DECLINE", None, None
+    value = median / 3 / 1000 * 5   # $5 per 1000 US views (Yulia decision 21 Dec 2026)
+    if ask is None:
+        return "NO_PRICE", round(value), None
+    ratio = value / ask if ask else 99
+    if ratio >= 1:
+        return "ACCEPT", round(ask), ratio
+    if ratio >= 0.6:
+        return "CEILING", round(value), ratio
+    if ratio >= 0.33:
+        return "COUNTER", round(value), ratio
+    return "DECLINE", None, ratio
+
+
+DRAFT_PROMPT = """You are Yulia from Quiver (tiny family app company, my sister and I). Write a short reply email to a TikTok creator.
+The decision is already made. Follow it exactly, never change numbers, never add prices, never mention a scale or formula.
+DECISION: {decision}
+{detail}
+Style: English, warm, under 110 words, sign "Yulia". No usage rights, no Spark/paid ads, no draft approval, no CPI, no PayPal fees, no health details.
+Creator: @{handle}. Their reply: {reply}
+Return only the email body (no subject)."""
+
+DETAILS = {
+    "DECLINE": "Warm decline. Say we are a very small team at an early stage, our budget for this first round is very small, so we can't make a collab work right now; we'd love to stay in touch. Do NOT mention any number or counter-offer.",
+    "NO_PRICE": "She did not give a price. Do NOT offer a number. Thank her, answer her questions briefly and honestly, and ask for a screenshot of her audience by country (TikTok Analytics -> Viewers) and her rate for one short video.",
+    "ACCEPT": "Say yes to her price of about ${ceiling} for one video clearly. Mention free Premium. Ask for a screenshot of audience by country before payment. Say we will send a one-page summary to reply 'I agree'.",
+    "CEILING": "Offer one honest number: ${ceiling} total for one short video (a flat ceiling, no extra bonus talk), plus free Premium. Ask for the audience-by-country screenshot first. Do not negotiate further.",
+    "COUNTER": "Offer one number: ${ceiling} for one test video (one video, no package), plus free Premium. Ask for the audience-by-country screenshot first. Do not negotiate further.",
+}
 
 
 def reply_draft(handle, median, followers, reply):
+    try:
+        med = float(str(median).replace(",", "")) if median not in (None, "") else None
+    except Exception:
+        med = None
+    try:   # recompute the median live: the CRM value may come from the old formula
+        import tiktok
+        p = tiktok.profile(str(handle).lstrip("@"))
+        live = tiktok.median_views(tiktok.recent_videos(p["uid"]))
+        if live is not None:
+            med = float(live)
+    except Exception as e:
+        print("  live median failed, using CRM value:", e, flush=True)
+    ask = ask_usd(reply)
+    decision, ceiling, ratio = decide(med, ask)
+    print(f"  decision @{handle}: median={med} ask={ask} ratio={ratio} -> {decision} {ceiling}", flush=True)
+    detail = DETAILS[decision].replace("${ceiling}", f"${ceiling}")
     msg = client.messages.create(model=MODEL, max_tokens=2000, messages=[{"role": "user",
-          "content": NADIA.format(handle=handle, median=median, followers=followers, reply=reply)}])
+          "content": DRAFT_PROMPT.format(decision=decision, detail=detail, handle=handle, reply=reply[:2500])}])
     return _txt(msg).strip()
 
 
