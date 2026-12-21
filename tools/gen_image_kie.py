@@ -57,7 +57,7 @@ def main():
     if a.dry_run:
         emit({"dry_run": True, "model": model, "request": body})
 
-    key = os.environ.get("KIE_API_KEY")
+    key = (os.environ.get("KIE_API_KEY") or "").strip()
     if not key:
         fail("KIE_API_KEY is not set.", code="missing_key", exit_code=2)
     if not a.out:
