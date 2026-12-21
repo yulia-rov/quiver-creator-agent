@@ -36,6 +36,19 @@ HASHTAGS = [
     # mobility / sedentary / longevity
     "mobility", "stretching", "deskjob", "sedentarylifestyle", "longevity", "pilates",
     "wallpilates", "homeworkout",
+    # added 21 Dec: narrower tags, US audience (no UK/AU-only tags)
+    "postpartumjourney", "postpartumfitness", "postpartumweightloss", "fourthtrimester",
+    "pregnancyjourney", "prenatalworkout", "birthstory", "momsoftiktok", "sahmlife",
+    "girlmom", "boymom",
+    "pelvichealth", "pelvicfloorphysio", "pelvicfloortherapy", "pelvicfloorstrength",
+    "deepcorework", "hypopressive", "womenshealthphysio",
+    "menopausejourney", "menopausesymptoms", "perimenopausesymptoms", "menopausefitness",
+    "over50women", "over50fitness", "strengthover40",
+    "pilatesathome", "lowimpactworkout", "gentleworkout", "hipmobility", "stretchroutine",
+    "walkingworkout",
+    # added 21 Dec: intimacy / libido segment (adult filter stays on)
+    "sexualwellness", "womenssexualhealth", "sexualconfidence", "femalepleasure",
+    "libidoboost", "postpartumintimacy", "intimacyafterbaby", "sexeducation",
 ]
 
 # --- Payback numbers (Nadia) ---
