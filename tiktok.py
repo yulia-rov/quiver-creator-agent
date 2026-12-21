@@ -239,3 +239,24 @@ try:
     _install_screen10()
 except Exception as _e:
     print("screen10 not installed:", _e, flush=True)
+
+
+def _install_deals_watch():
+    """Morning agent run only: at exit check the Deals tab (new Quiver videos / passed deadlines), see outbox.deals_watch."""
+    import atexit, sys
+    if len(sys.argv) < 2 or sys.argv[1] != "morning":
+        return
+
+    def _w():
+        try:
+            import outbox
+            outbox.deals_watch()
+        except Exception as e:
+            print("deals_watch failed:", e, flush=True)
+    atexit.register(_w)
+
+
+try:
+    _install_deals_watch()
+except Exception as _e:
+    print("deals_watch not installed:", _e, flush=True)

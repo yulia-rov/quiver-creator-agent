@@ -193,6 +193,70 @@ def check_posts():
     ws.update("A1", [["done " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")]])
 
 
+def deals_watch():
+    """Automatic, runs inside the agent cron: for every Deals row with an 'I agree' date and no Posted date, look at the creator's newest
+    TikToks. A new video with 'quiver' in the caption (after the agree date) -> fill F link, K Posted, L Keep live until (+14 days).
+    No video and the deadline (col J) passed -> one summary e-mail to Yulia. Never writes to creators."""
+    import gspread
+    from google.oauth2.service_account import Credentials
+    import tiktok, gmail
+    info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+    creds = Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    sh = gspread.authorize(creds).open_by_key(SHEET_ID)
+    ws = sh.worksheet("Deals")
+    rows = ws.get_all_values()
+    today = datetime.datetime.utcnow().date()
+    fmt = lambda d: d.strftime("%B ") + str(d.day)
+
+    def pdate(txt):
+        txt = (txt or "").strip()
+        for f in ("%B %d %Y", "%b %d %Y", "%Y-%m-%d", "%d.%m.%Y", "%m/%d/%Y"):
+            try:
+                return datetime.datetime.strptime(txt if f in ("%Y-%m-%d", "%d.%m.%Y", "%m/%d/%Y") else f"{txt} {today.year}", f).date()
+            except ValueError:
+                pass
+        return None
+
+    found, overdue, errors = [], [], []
+    for n, r in enumerate(rows[4:], start=5):
+        h = (r[0] if r else "").strip().lstrip("@")
+        agree = pdate(r[8] if len(r) > 8 else "")
+        posted = (r[10] if len(r) > 10 else "").strip()
+        if not h or not agree or posted:
+            continue
+        try:
+            p = tiktok.profile(h)
+            vids = tiktok.recent_videos(p["uid"], count=10, pages=1)
+        except Exception as e:
+            errors.append(f"@{h}: {e.__class__.__name__}")
+            continue
+        hits = []
+        for v in vids:
+            d = datetime.datetime.utcnow() - datetime.timedelta(days=v["age_days"])
+            if "quiver" in (v.get("desc") or "").lower() and d.date() >= agree:
+                hits.append((d, v))
+        if hits:
+            d, v = sorted(hits, key=lambda x: x[0])[0]       # the first Quiver video
+            link = re.sub(r"\?.*$", "", v["url"])
+            ws.update(f"F{n}", [[link]])
+            ws.update(f"K{n}:L{n}", [[fmt(d.date()), fmt(d.date() + datetime.timedelta(days=14))]])
+            found.append(f"@{h}: video {link}, Posted {fmt(d.date())}, keep live until {fmt(d.date() + datetime.timedelta(days=14))} (written to Deals row {n})")
+            continue
+        dl = pdate(r[9] if len(r) > 9 else "")
+        if dl and dl < today:
+            overdue.append(f"@{h}: deadline {fmt(dl)} passed ({(today - dl).days} d), no Quiver video on TikTok. Paid {r[3] if len(r) > 3 else '?'}. Deals row {n}")
+    if found or overdue or errors:
+        body = ""
+        if found:
+            body += "NEW VIDEOS (Deals updated automatically):\n" + "\n".join(found) + "\n\n"
+        if overdue:
+            body += "DEADLINE PASSED, NO VIDEO (nothing was sent to the creators):\n" + "\n".join(overdue) + "\n\n"
+        if errors:
+            body += "Could not check: " + ", ".join(errors) + "\n"
+        gmail.send_report("Quiver agent: videos and deadlines (Deals)", body)
+    print("deals_watch:", len(found), "found,", len(overdue), "overdue", flush=True)
+
+
 def run():
     try:
         scan()
