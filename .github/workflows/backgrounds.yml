@@ -9,7 +9,7 @@ on:
     inputs:
       count:
         description: "How many backgrounds (about $0.02 each)"
-        default: "12"
+        default: "24"
 permissions:
   contents: write
 jobs:
@@ -24,7 +24,7 @@ jobs:
       - name: Generate backgrounds
         env:
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
-          COUNT: ${{ inputs.count || '12' }}
+          COUNT: ${{ inputs.count || '24' }}
         run: |
           python3 - <<'PY'
           import os, json, random, subprocess, datetime, shutil, concurrent.futures as cf
@@ -42,9 +42,11 @@ jobs:
             "rain on a window with warm blurred lights outside", "bathroom shelf with candles and folded towels",
             "empty beach at dusk, lilac sky", "forest trail with sunbeams", "terrace with potted plants at dusk",
             "bedside table with a cup of tea and glasses", "city street at dusk, blurred warm bokeh",
-            "field of tall grass at sunset", "hallway with warm light and a coat on a hook"]
+            "field of tall grass at sunset", "hallway with warm light and a coat on a hook", "window sill with a plant and soft morning haze",
+            "empty park bench in autumn light", "kitchen table with a notebook and a pen at dawn", "lake shore with mist at sunrise",
+            "folded linen and a small vase of flowers on a shelf", "quiet staircase with warm evening light"]
           random.Random(today.toordinal()).shuffle(scenes)
-          n = max(1, min(int(os.environ.get("COUNT", "12")), 20))
+          n = max(1, min(int(os.environ.get("COUNT", "24")), 30))
           def one(i):
               sc = scenes[i % len(scenes)]
               dst = f"{out}/bg_{i+1:02d}.jpg"
