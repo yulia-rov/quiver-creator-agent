@@ -114,7 +114,18 @@ for r in chosen.values():
     if r["img"]:
         try:
             b = requests.get(r["img"], timeout=25).content
-            if len(b) > 2000: open(f"{OUT}/img/{r['id']}.jpg", "wb").write(b); r["file"] = f"{OUT}/img/{r['id']}.jpg"
+            if len(b) > 2000:
+                fn = f"{OUT}/img/{r['id']}.jpg"
+                try:
+                    import io
+                    from PIL import Image
+                    try:
+                        import pillow_heif; pillow_heif.register_heif_opener()
+                    except Exception: pass
+                    im = Image.open(io.BytesIO(b)).convert("RGB"); im.thumbnail((720, 1280)); im.save(fn, "JPEG", quality=82)
+                except Exception as e2:
+                    print("convert", e2); open(fn, "wb").write(b)
+                r["file"] = fn
         except Exception as e: print("img", e)
 for f in os.listdir(OUT + "/img"):
     if f.split(".")[0] not in chosen: os.remove(f"{OUT}/img/{f}")
