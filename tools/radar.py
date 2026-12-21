@@ -3,7 +3,12 @@ H = "tokapi-mobile-version.p.rapidapi.com"
 HD = {"x-rapidapi-key": os.environ["RAPIDAPI_KEY"], "x-rapidapi-host": H}
 SEEDS = ["sofia.garcia.st", "reel.magic.mama", "menopause.survival", "daniamurray"]
 OURS = ["quiver.claire", "quiver.mia", "quiver.linda"]
-QUERIES = ["perimenopause", "perimenopause symptoms", "menopause tips", "postpartum", "postpartum mom", "pelvic floor", "women over 40"]
+NICHES = {
+ "claire": ["perimenopause", "perimenopause symptoms", "perimenopause signs", "perimenopause anxiety", "perimenopause sleep", "signs your wife is going through perimenopause", "women in their 40s"],
+ "mia": ["postpartum", "postpartum recovery", "postpartum body", "postpartum mom", "new mom tips", "mom after baby", "postpartum anxiety"],
+ "linda": ["menopause", "menopause symptoms", "menopause tips", "post menopause", "women over 50", "hot flashes", "menopause weight"],
+ "general": ["pelvic floor", "things nobody tells you women", "women health tips", "self care women", "signs you"]}
+PER_NICHE = 14
 OUT = "assets/hooks"; os.makedirs(OUT + "/img", exist_ok=True)
 NOW = time.time(); calls = 0
 
@@ -28,13 +33,16 @@ def find(o, key):
 
 def discover():
     out = {}
-    for q in QUERIES:
-        d = get("/v1/search/user", keyword=q, count=20, offset=0)
-        for it in d.get("user_list") or []:
-            u = it.get("user_info") or it
-            h, uid = u.get("unique_id"), u.get("uid")
-            if h and uid: out[h] = {"uid": uid, "bio": (u.get("signature") or "")[:150], "followers": u.get("follower_count")}
-        time.sleep(0.5)
+    for n, qs in NICHES.items():
+        got = {}
+        for q in qs:
+            d = get("/v1/search/user", keyword=q, count=20, offset=0)
+            for it in d.get("user_list") or []:
+                u = it.get("user_info") or it
+                h, uid = u.get("unique_id"), u.get("uid")
+                if h and uid and h not in OURS: got.setdefault(h, {"uid": uid, "bio": (u.get("signature") or "")[:150], "followers": u.get("follower_count"), "niche": n})
+            time.sleep(0.4)
+        for h, v in list(got.items())[:PER_NICHE]: out.setdefault(h, v)
     return out
 
 def feed(uid):
@@ -57,51 +65,61 @@ def row(h, p):
             "age": round((NOW - (p.get("create_time") or NOW)) / 86400, 1), "desc": (p.get("desc") or "")[:160],
             "link": f"https://www.tiktok.com/@{h}/photo/{p.get('aweme_id')}", "img": url[0] if url else None}
 
-cands = {h: {"uid": None} for h in SEEDS}
+cands = {h: {"uid": None, "niche": "seed"} for h in SEEDS}
 found = discover()
 for h, v in found.items():
     if h not in cands and h not in OURS: cands[h] = v
 for h in OURS: cands.pop(h, None)
 rows, accts = [], {}
-for h, v in list(cands.items())[:30]:
+for h, v in list(cands.items())[:70]:
     uid = v.get("uid") or get(f"/v1/user/username/{h}").get("uid")
     if not uid: continue
     rs = [row(h, p) for p in feed(uid)]
     ph = [r for r in rs if r["photo"] and r["age"] <= 60 and r["views"] > 1]
     if not ph: continue
     vs = sorted(r["views"] for r in ph)
-    accts[h] = {"bio": v.get("bio", ""), "followers": v.get("followers"), "photos": len(ph), "median": vs[len(vs)//2],
+    accts[h] = {"niche": v.get("niche"), "bio": v.get("bio", ""), "followers": v.get("followers"), "photos": len(ph), "median": vs[len(vs)//2],
                 "best": vs[-1], "save_med": sorted(r["save"] for r in ph)[len(ph)//2], "like_med": sorted(r["like"] for r in ph)[len(ph)//2]}
     for r in ph:
+        r["niche"] = v.get("niche")
         r["boost"] = r["views"] >= 50000 and r["like"] < 1
         rows.append(r)
 ours = {}
 for h in OURS:
     uid = get(f"/v1/user/username/{h}").get("uid")
     if uid: ours[h] = [row(h, p) for p in feed(uid)]
-good = [r for r in rows if not r["boost"] and r["views"] >= 3000]
-good.sort(key=lambda r: -(r["save"] * 2 + r["like"] * 0.3) * min(r["views"], 200000) ** 0.5)
-top = good[:12]
-for r in top:
+def score(r): return (r["save"] * 2 + r["like"] * 0.3) * min(r["views"], 200000) ** 0.5
+good = sorted([r for r in rows if not r["boost"] and r["views"] >= 1000], key=lambda r: -score(r))
+tops = {}
+for n in ["claire", "mia", "linda"]:
+    tops[n] = [r for r in good if r["niche"] == n][:5]
+tops["formats"] = good[:6]
+chosen = {}
+for lst in tops.values():
+    for r in lst: chosen[r["id"]] = r
+for r in chosen.values():
     if r["img"]:
         try:
             b = requests.get(r["img"], timeout=25).content
             if len(b) > 2000: open(f"{OUT}/img/{r['id']}.jpg", "wb").write(b); r["file"] = f"{OUT}/img/{r['id']}.jpg"
         except Exception as e: print("img", e)
-keep = {r["id"] for r in top}
 for f in os.listdir(OUT + "/img"):
-    if f.split(".")[0] not in keep: os.remove(f"{OUT}/img/{f}")
-json.dump({"date": time.strftime("%Y-%m-%d"), "accounts": accts, "top": top, "ours": ours, "calls": calls}, open(OUT + "/radar.json", "w"), indent=1)
+    if f.split(".")[0] not in chosen: os.remove(f"{OUT}/img/{f}")
+json.dump({"date": time.strftime("%Y-%m-%d"), "accounts": accts, "top": tops, "ours": ours, "calls": calls}, open(OUT + "/radar.json", "w"), indent=1)
 md = [f"# Hook radar {time.strftime('%Y-%m-%d')} (api calls {calls}, photo posts {len(rows)}, accounts {len(accts)})", "",
-      "Ranking: save% and like% weighted, boosted posts excluded (views>=50k and like<1%).", "", "## Top carousels", "",
-      "| # | @ | views | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|"]
-for i, r in enumerate(top, 1):
-    md.append(f"| {i} | {r['h']} | {r['views']} | {r['like']} | {r['save']} | {r['age']} | {r['slides']} | {r['link']} | {re.sub(chr(10), ' ', r['desc'])[:60]} | {r.get('file','')} |")
-md += ["", "## Accounts", "", "| @ | followers | photo posts | median views | best | save% med | like% med | bio |", "|---|---|---|---|---|---|---|---|"]
+      "Ranking: save% and like% weighted, boosted posts excluded (views>=50k and like<1%). Sections: one per our account niche + best formats from any niche.", ""]
+titles = {"claire": "Claire (perimenopause)", "mia": "Mia (postpartum)", "linda": "Linda (menopause 50+)", "formats": "Best formats overall (any niche, use format only)"}
+for n, lst in tops.items():
+    md += [f"## {titles[n]}", "", "| # | @ | views | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|"]
+    for i, r in enumerate(lst, 1):
+        md.append(f"| {i} | {r['h']} | {r['views']} | {r['like']} | {r['save']} | {r['age']} | {r['slides']} | {r['link']} | {re.sub(chr(10), ' ', r['desc'])[:60]} | {r.get('file','')} |")
+    if not lst: md.append("| - | no qualifying carousels found for this niche today | | | | | | | | |")
+    md.append("")
+md += ["", "## Accounts", "", "| @ | niche | followers | photo posts | median views | best | save% med | like% med | bio |", "|---|---|---|---|---|---|---|---|---|"]
 for h, a in sorted(accts.items(), key=lambda x: -x[1]["median"]):
-    md.append(f"| {h} | {a['followers']} | {a['photos']} | {a['median']} | {a['best']} | {a['save_med']} | {a['like_med']} | {re.sub(chr(10), ' ', a['bio'])} |")
+    md.append(f"| {h} | {a['niche']} | {a['followers']} | {a['photos']} | {a['median']} | {a['best']} | {a['save_med']} | {a['like_med']} | {re.sub(chr(10), ' ', a['bio'])} |")
 md += ["", "## Our accounts", ""]
 for h, rs in ours.items():
     md.append(f"- @{h}: " + (", ".join(f"{r['views']} views / save {r['save']}% / {r['link']}" for r in rs[:5]) or "no posts found"))
 open(OUT + "/radar.md", "w").write("\n".join(md) + "\n")
-print("done", calls, len(rows), len(accts), len(top))
+print("done", calls, len(rows), len(accts), len(chosen))
