@@ -1,0 +1,66 @@
+[
+ {
+  "name": "nb1_v3_bedroom",
+  "model": "google/nano-banana",
+  "ok": false,
+  "err": "433 The current number of points used by apiKey has exceeded the hourly limit"
+ },
+ {
+  "name": "nb1_v3_window",
+  "model": "google/nano-banana",
+  "ok": false,
+  "err": "433 The current number of points used by apiKey has exceeded the hourly limit"
+ },
+ {
+  "name": "nb1_v3_path",
+  "model": "google/nano-banana",
+  "ok": false,
+  "err": "433 The current number of points used by apiKey has exceeded the hourly limit"
+ },
+ {
+  "name": "nbpro_v3_bedroom",
+  "model": "nano-banana-pro",
+  "ok": false,
+  "err": "433 The current number of points used by apiKey has exceeded the hourly limit"
+ },
+ {
+  "name": "nbpro_v3_window",
+  "model": "nano-banana-pro",
+  "ok": true,
+  "credits": 18.0,
+  "aspect": "9:16",
+  "task": "f6e8ce12df253ace8d8df5ad4e73a3ec"
+ },
+ {
+  "name": "nbpro_v3_path",
+  "model": "nano-banana-pro",
+  "ok": true,
+  "credits": 18.0,
+  "aspect": "9:16",
+  "task": "cc062c24c1dbda70ff15d2bde44f93ef"
+ },
+ {
+  "name": "nb2_v3_bedroom",
+  "model": "nano-banana-2",
+  "ok": true,
+  "credits": 8.0,
+  "aspect": "9:16",
+  "task": "8d99e8ceb03a927ab9ef036245d12af5"
+ },
+ {
+  "name": "nb2_v3_window",
+  "model": "nano-banana-2",
+  "ok": true,
+  "credits": 8.0,
+  "aspect": "9:16",
+  "task": "78d02ee9db1d402d405367cff102490f"
+ },
+ {
+  "name": "nb2_v3_path",
+  "model": "nano-banana-2",
+  "ok": true,
+  "credits": 8.0,
+  "aspect": "9:16",
+  "task": "a817b7a6a04bdf936dfa4657a229eee9"
+ }
+]
