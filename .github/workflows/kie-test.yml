@@ -1,0 +1,28 @@
+name: kie-test-generation
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Image prompt (no text in image, no face)"
+        required: true
+        default: "Soft morning light, a yoga mat and a cup of tea on a wooden floor, cozy minimal home, warm tones, no people, no text"
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate one image
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          PROMPT: ${{ inputs.prompt }}
+        run: |
+          mkdir -p out
+          python3 tools/gen_image_kie.py --prompt "$PROMPT" --out out/test.png --aspect 9:16
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kie-test-image
+          path: out/test.png
+          retention-days: 7
