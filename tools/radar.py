@@ -7,6 +7,7 @@ NICHES = {
  "claire": ["perimenopause", "perimenopause symptoms", "perimenopause signs", "perimenopause anxiety", "perimenopause sleep", "signs your wife is going through perimenopause", "women in their 40s"],
  "mia": ["postpartum", "postpartum recovery", "postpartum body", "postpartum mom", "new mom tips", "mom after baby", "postpartum anxiety"],
  "linda": ["menopause", "menopause symptoms", "menopause tips", "post menopause", "women over 50", "hot flashes", "menopause weight"],
+ "adjacent": ["body signs women", "signs your body is telling you", "things nobody warned me about", "women over 40 health", "hormones women", "gut health women", "sleep tips women", "mom burnout"],
  "general": ["pelvic floor", "things nobody tells you women", "women health tips", "self care women", "signs you"]}
 PER_NICHE = 14
 OUT = "assets/hooks"; os.makedirs(OUT + "/img", exist_ok=True)
@@ -102,7 +103,7 @@ json.dump(hist, open(HIST, "w"))
 def score(r): return (r["save"] * 2 + r["like"] * 0.3) * min(r["views"], 200000) ** 0.5
 good = sorted([r for r in rows if not r["boost"] and r["views"] >= 1000], key=lambda r: -score(r))
 tops = {}
-for n in ["claire", "mia", "linda"]:
+for n in ["claire", "mia", "linda", "adjacent"]:
     tops[n] = [r for r in good if r["niche"] == n][:5]
 tops["formats"] = good[:6]
 tops["rising"] = sorted([r for r in good if r.get("d24") and r["d24"] >= 300], key=lambda r: -r["d24"])[:6]
@@ -120,7 +121,7 @@ for f in os.listdir(OUT + "/img"):
 json.dump({"date": time.strftime("%Y-%m-%d"), "accounts": accts, "top": tops, "ours": ours, "calls": calls}, open(OUT + "/radar.json", "w"), indent=1)
 md = [f"# Hook radar {time.strftime('%Y-%m-%d')} (api calls {calls}, photo posts {len(rows)}, accounts {len(accts)})", "",
       "Ranking: save% and like% weighted, boosted posts excluded (views>=50k and like<1%). Sections: one per our account niche + best formats from any niche.", ""]
-titles = {"claire": "Claire (perimenopause)", "mia": "Mia (postpartum)", "linda": "Linda (menopause 50+)", "formats": "Best formats overall (any niche, use format only)", "rising": "Rising now (most views gained since the previous nightly snapshot; empty on the first day)"}
+titles = {"claire": "Claire (perimenopause)", "mia": "Mia (postpartum)", "linda": "Linda (menopause 50+)", "adjacent": "Adjacent niches (women health, body signs: borrow FORMAT and hook structure only)", "formats": "Best formats overall (any niche, use format only)", "rising": "Rising now (most views gained since the previous nightly snapshot; empty on the first day)"}
 for n, lst in tops.items():
     md += [f"## {titles[n]}", "", "| # | @ | views | +24h | like% | save% | age d | slides | link | caption | slide1 file |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for i, r in enumerate(lst, 1):
