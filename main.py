@@ -5,7 +5,7 @@
 Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
 import os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
-THREADS = int(os.environ.get('THREADS', '4'))
+THREADS = int(os.environ.get('THREADS') or 10)
 import config as C, tiktok, filters, crm, writer, gmail
 
 
@@ -285,13 +285,44 @@ def _sent_last_24h():
     return n
 
 
+def _box_of(r):
+    """Which mailbox sent this queue row (column M): 2 = second mailbox, anything else = main mailbox."""
+    return 2 if len(r) > 12 and str(r[12]).strip() == "2" else 1
+
+def _plan():
+    """How many first emails each mailbox may send per day."""
+    plan = {1: C.PER_BOX1}
+    if gmail.box2_enabled():
+        plan[2] = C.PER_BOX2
+    return plan
+
+def _sent_today_by_box():
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    used = {1: 0, 2: 0}
+    for r in crm.queue_ws().get_all_values()[1:]:
+        if len(r) > 10 and r[9] in ("sent", "draft", "followed up", "replied", "reply drafted", "yulia replied",
+                                    "declined", "closed") and r[10][:10] == today:
+            used[_box_of(r)] += 1
+    return used
+
 def send():
     if paused():
         print("paused"); return
     rows = crm.queued_today()
-    gap = 5 if DRY else C.SEND_WINDOW_MIN * 60 / max(len(rows), 1)
-    sent = 0
+    plan = _plan()
+    if not gmail.box2_enabled():
+        print("mailbox 2 is NOT configured (MAILBOX2_EMAIL / app password): sending from mailbox 1 only", flush=True)
+    used = _sent_today_by_box()
+    left = {b: max(plan[b] - used[b], 0) for b in plan}
+    capacity = sum(left.values())
+    gap = 5 if DRY else C.SEND_WINDOW_MIN * 60 / max(min(len(rows), capacity), 1)
+    sent, fails = 0, {b: 0 for b in plan}
     for row_no, r in rows:
+        open_boxes = [b for b in left if left[b] > 0 and fails[b] < 3]
+        if not open_boxes:
+            print("daily limit of every mailbox reached (or a mailbox keeps failing): rest stays queued", flush=True)
+            break
+        box = max(open_boxes, key=lambda b: (left[b], -b)) # alternate: the box with more room goes next
         if sent and sent % 10 == 0:
             total = _sent_last_24h()
             if total >= 20 and gmail.bounces_since(24) / total > C.BOUNCE_STOP_RATE:
@@ -299,15 +330,22 @@ def send():
                        f"За сутки отправлено {total}, вернулось больше {int(C.BOUNCE_STOP_RATE*100)}%. Отправка остановлена, остальные остались в очереди.")
                 print("bounce rate too high, stopping"); break
         try:
-            tid = gmail.send(r[3], r[7], r[8], draft_only=DRY)
+            tid = gmail.send(r[3], r[7], r[8], draft_only=DRY, box=box)
         except Exception:
-            crm.mark_queue(row_no, "error"); traceback.print_exc()
+            fails[box] += 1
+            crm.mark_queue(row_no, "error", box=box); traceback.print_exc()
+            if fails[box] >= 3:
+                _alert(f"ящик {box} не отправляет письма",
+                       f"3 ошибки подряд при отправке из ящика {box} ({gmail.sender_email(box)}). Этот ящик остановлен на сегодня, письма остались в очереди.\n"
+                       + traceback.format_exc()[-1500:])
             time.sleep(gap); continue
+        fails[box] = 0
+        left[box] -= 1
         sent += 1
-        crm.mark_queue(row_no, "draft" if DRY else "sent", tid)
+        crm.mark_queue(row_no, "draft" if DRY else "sent", tid, box)
         if not DRY:
             try:
-                crm.add_sent_to_crm(r)
+                crm.add_sent_to_crm(r, mailbox=gmail.sender_email(box))
             except Exception:
                 traceback.print_exc()
                 gmail.send_report("⚠️ Quiver agent: CRM не обновилась", f"Письмо {r[1]} отправлено, но строку в Creators записать не удалось:\n" + traceback.format_exc()[-1500:])
@@ -315,7 +353,6 @@ def send():
     followups()
     print(f"sent {sent}")
     return sent
-
 
 FOLLOWUP = ('Hey {first}, just checking my last message didn\'t get buried. '
             'If the timing or the budget doesn\'t work, a quick "no" is totally fine!\n\nYulia')
@@ -329,26 +366,21 @@ def followups():
     # <= due: if a day was missed, the follow-up still goes out (only once: status becomes "followed up")
     todo = [(n + 1, r) for n, r in enumerate(rows)
             if n and len(r) > 11 and r[9] == "sent" and r[11] and (r[10][:10] or r[0]) <= due]
-    answered = gmail.replies([r[11] for _, r in todo])
+    answered = {}
+    for b in (1, 2):
+        if b == 2 and not gmail.box2_enabled():
+            continue
+        answered.update(gmail.replies([r[11] for _, r in todo if _box_of(r) == b], box=b))
     for row_no, r in todo:
-        if r[11] in answered:
+        box = _box_of(r)
+        if r[11] in answered or (box == 2 and not gmail.box2_enabled()):
             continue
         hi = re.match(r"Hi ([^,\n]+),", r[8] or "")
         first = hi.group(1).strip() if hi else "there"   # same name as in the first email
-        svc = gmail._svc().users()
-        import base64
-        from email.mime.text import MIMEText
-        m = MIMEText(FOLLOWUP.format(first=first), "plain", "utf-8")
-        m["to"], m["subject"] = r[3], "Re: " + r[7]
-        mid = gmail.first_message_id(r[11])
-        if mid:  # so the creator sees it in the same conversation
-            m["In-Reply-To"] = m["References"] = mid
-        raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
-        body = {"raw": raw, "threadId": r[11]}
-        if DRY:
-            svc.drafts().create(userId="me", body={"message": body}).execute()
-        else:
-            svc.messages().send(userId="me", body=body).execute()
+        try: # same mailbox as the first email, same conversation
+            gmail.send_followup(r[11], r[3], "Re: " + r[7], FOLLOWUP.format(first=first), draft_only=DRY, box=box)
+        except Exception:
+            traceback.print_exc(); continue
         ws.update(f"J{row_no}", [["followed up"]])
         if not DRY:
             crm.update_creator(r[1], reminder=str(datetime.date.today()), note="follow-up sent by agent")
@@ -379,7 +411,7 @@ def sync():
     for n, r in enumerate(rows):
         if n and len(r) > 11 and not r[11] and r[9] in ("sent", "error", "followed up"):
             try:
-                tid = gmail.find_sent_thread(r[3], r[7])
+                tid = gmail.find_sent_thread(r[3], r[7], box=_box_of(r))
                 if tid:
                     ws.update(f"J{n + 1}:L{n + 1}", [["sent", r[10], tid]])
                     r[9], r[11] = "sent", tid
@@ -392,11 +424,11 @@ def sync():
         if not n or len(r) < 12 or not r[11] or r[9] in ("closed", "declined"):
             continue
         try:
-            st = gmail.thread_state(r[11])
+            st = gmail.thread_state(r[11], box=_box_of(r))
         except Exception:
             traceback.print_exc(); continue
         if st["creator_replied"] and r[9] in ("sent", "followed up"):
-            txt = gmail.last_reply_text(r[11])
+            txt = gmail.last_reply_text(r[11], box=_box_of(r))
             kind = "NO" if re.search(r"\b(stop|unsubscribe|remove me|don'?t (email|contact))\b", txt, re.I) else classify(txt)
             status = {"NO": "Declined"}.get(kind, "In talk")
             crm.update_creator(r[1], status=status, note=f"{today}: replied ({kind})")
@@ -428,9 +460,17 @@ def report():
         except Exception:
             return False
     sent_today = [r for r in rows if len(r) > 10 and r[9] not in ("queued", "error") and _recent(r)]
-    rows = [r + [""] * (12 - len(r)) for r in rows]
+    rows = [r + [""] * (13 - len(r)) for r in rows]
     threads = [r[11] for r in rows if r[11]]
-    answered = gmail.replies(threads)
+    answered = {}
+    for b in (1, 2):
+        if b == 2 and not gmail.box2_enabled():
+            continue
+        try:
+            answered.update(gmail.replies([r[11] for r in rows if r[11] and _box_of(r) == b], box=b))
+        except Exception:
+            traceback.print_exc()
+            _alert(f"не удалось прочитать ответы в ящике {b}", traceback.format_exc()[-1500:])
     st = crm.load_stats()
     by_tid = {r[11]: r for r in rows if r[11]}
     lines = [f"Отчёт агента Quiver, {today}", "",
@@ -447,9 +487,9 @@ def report():
         lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
         if True:
             try:
-                full = gmail.last_reply_text(t)
+                full = gmail.last_reply_text(t, box=_box_of(r))
                 body = writer.reply_draft(r[1], r[5], r[4], full)
-                gmail.draft_reply(t, r[3], r[7], body)
+                gmail.draft_reply(t, r[3], r[7], body, box=_box_of(r))
                 n = next(i for i, x in enumerate(rows) if x is r) + 2
                 ws.update(f"J{n}", [["reply drafted"]])
             except Exception:
@@ -458,7 +498,10 @@ def report():
     pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
     lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
     lines += ["", "Кому отправлено за 24 часа:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
-    lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики. Отправляете вы."]
+    n2 = sum(1 for r in sent_today if _box_of(r) == 2)
+    lines += ["", f"Отправлено за 24 часа: ящик 1 — {len(sent_today) - n2}, ящик 2 — {n2}"]
+    lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики того ящика, куда пришёл ответ"
+              f" (ящик 1: {C.SENDER_EMAIL}, ящик 2: {gmail.box2_email() or 'не подключён'}). Отправляете вы."]
     gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {sum(1 for t in answered if by_tid.get(t) and by_tid[t][9] == 'replied')} новых ответов", "\n".join(lines))
 
 
@@ -582,10 +625,51 @@ def afternoon():
     # only what this run sent (not an earlier catch-up send on the same UTC day)
     names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
              if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start]
+    n_box2 = sum(1 for r in rows if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start and _box_of(r) == 2)
     gmail.send_report(f"Quiver agent: отправлено {len(names)} писем",
-                      f"Сегодня отправлено первых писем: {len(names)}\n\n" + "\n".join(names) +
+                      f"Сегодня отправлено первых писем: {len(names)} (ящик 2: {n_box2})\n\n" + "\n".join(names) +
                       "\n\nОтветы и черновики ответов будут в отчёте завтра в 9:00.")
 
+
+def boxtest():
+    """End-to-end check of both mailboxes: each one writes a test email to the other, then we read it back.
+    Touches no creators and no queue rows."""
+    stamp = datetime.datetime.utcnow().strftime("%H:%M:%S")
+    log = []
+    def step(name, fn):
+        try:
+            out = fn()
+            log.append(f"OK   {name}: {out}")
+        except Exception:
+            log.append(f"FAIL {name}: {traceback.format_exc()[-600:]}")
+        print(log[-1], flush=True)
+        return None
+    for box in (1, 2):
+        if box == 2 and not gmail.box2_enabled():
+            log.append("FAIL box 2 is not configured (MAILBOX2_EMAIL variable or app password secret missing)")
+            print(log[-1], flush=True)
+            continue
+        to = gmail.sender_email(2 if box == 1 else 1)
+        subj = f"Quiver agent test, mailbox {box}, {stamp}"
+        tid = {}
+        def _send():
+            tid["t"] = gmail.send(to, subj, "Test from the Quiver agent. Please ignore.\n\nYulia\nQuiver - pelvic floor exercises app", box=box)
+            return f"{gmail.sender_email(box)} -> {to}, thread {tid['t'] or '(not indexed yet)'}"
+        step(f"box {box} send", _send)
+        time.sleep(5)
+        step(f"box {box} find_sent_thread", lambda: gmail.find_sent_thread(to, subj, box=box) or "NOT FOUND")
+        t = tid.get("t") or gmail.find_sent_thread(to, subj, box=box)
+        if t:
+            step(f"box {box} thread_state", lambda: gmail.thread_state(t, box=box))
+            step(f"box {box} replies", lambda: gmail.replies([t], box=box))
+            step(f"box {box} first_message_id", lambda: gmail.first_message_id(t, box=box) or "EMPTY")
+            step(f"box {box} last_reply_text", lambda: gmail.last_reply_text(t, box=box)[:80])
+            step(f"box {box} draft_reply", lambda: gmail.draft_reply(t, to, subj, "Test draft, delete it.", box=box) or "draft saved")
+            step(f"box {box} followup draft", lambda: gmail.send_followup(t, to, "Re: " + subj, "Test follow-up draft, delete it.", draft_only=True, box=box) or "draft saved")
+        step(f"box {box} bounces_since", lambda: gmail.bounces_since(24, box=box))
+    gmail.send_report("Quiver agent: тест двух ящиков", "\n".join(log))
+    if any(l.startswith("FAIL") for l in log):
+        raise SystemExit("boxtest: some steps failed")
 
 def _term(*a):
     raise SystemExit("terminated")
@@ -593,4 +677,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon}[sys.argv[1]]()
+    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest}[sys.argv[1]]()
