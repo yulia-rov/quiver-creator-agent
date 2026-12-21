@@ -752,10 +752,61 @@ def boxtest():
     if any(l.startswith("FAIL") for l in log):
         raise SystemExit("boxtest: some steps failed")
 
+def backlog():
+    """One-time (re-runnable) read-only scan of both mailboxes: creator threads nobody answered yet.
+    For each: her message, scenario, her TikTok numbers and our base by Nadia's formula. Sends ONE table to Yulia.
+    Writes nothing to CRM or Gmail drafts."""
+    import email.utils
+    qrows = crm.queue_ws().get_all_values()[1:]
+    by_email = {r[3].strip().lower(): r for r in qrows if len(r) > 3 and r[3]}
+    items = []
+    for b in (1, 2):
+        if b == 2 and not gmail.box2_enabled():
+            continue
+        try:
+            got = gmail.unanswered(b)
+            print(f"box {b}: {len(got)} unanswered threads", flush=True)
+            items += [(b, x) for x in got]
+        except Exception:
+            traceback.print_exc()
+            _alert(f"backlog: не удалось прочитать ящик {b}", traceback.format_exc()[-1500:])
+    lines = [f"Неотвеченные письма креаторов за 30 дней: {len(items)}", "",
+             "Ничего не отправлено и не изменено. Формула базы: медиана × $2 за 1000 просмотров (до $5 при сильном США).", ""]
+    for i, (b, x) in enumerate(items, 1):
+        addr = email.utils.parseaddr(x["frm"])[1].lower()
+        q = by_email.get(addr)
+        m = re.search(r"@([A-Za-z0-9_.]+)", x["subject"])
+        handle = (q[1].lstrip("@") if q else (m.group(1) if m else ""))
+        info = classify(x["text"])
+        nums = "TikTok не найден (нет handle в теме/CRM)"
+        if handle:
+            try:
+                p = tiktok.profile(handle)
+                vids = tiktok.recent_videos(p["uid"])
+                med = tiktok.median_views(vids)
+                if med and p["followers"]:
+                    nums = (f"{p['followers']} подп., медиана {int(med)}, просм./подп. {med / p['followers']:.2f}, "
+                            f"наша база ~${med * 2 / 1000:.0f} (до ${med * 5 / 1000:.0f} при сильном США)")
+                else:
+                    nums = f"{p['followers']} подп., мало видео для медианы"
+            except Exception as e:
+                nums = f"TikTok не проверился ({e.__class__.__name__})"
+        flags = ", ".join(t for t, v in (("похоже на агентство", info["agency_like"]),
+                                         ("много платных коллабораций", info["many_paid"])) if v)
+        link = f"https://mail.google.com/mail/u/{b}/#inbox/{x['tid']}"
+        lines += [f"{i}. @{handle or '?'} — {x['frm'][:60]} — ящик {b}{' [' + q[9] + ' в CRM]' if q else ' [нет в очереди агента]'}",
+                  f"   Сценарий: {info['kind']} ({info['conf']:.2f}){'; ' + flags if flags else ''}",
+                  f"   Цифры: {nums}",
+                  f"   Пишет: {re.sub(chr(10) + '+', ' ', x['text'])[:300]}",
+                  f"   {link}", ""]
+    gmail.send_report(f"Quiver agent: неотвеченные письма креаторов ({len(items)})", "\n".join(lines))
+    print("\n".join(lines)[:3000], flush=True)
+
+
 def _term(*a):
     raise SystemExit("terminated")
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
