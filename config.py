@@ -6,7 +6,7 @@ PER_BOX1 = int(_env.get("PER_BOX1") or 70) # first emails per day from yulia@bea
 PER_BOX2 = int(_env.get("PER_BOX2") or 70) # first emails per day from the second (personal Gmail) mailbox
 _t = int(_env.get("TARGET") or 0) # manual test runs pass a small target; 60 = old default, treated as "not set"
 DAILY_SEND_LIMIT = _t if _t and _t != 60 else PER_BOX1 + PER_BOX2 # first-email cap per day, both mailboxes
-SEND_WINDOW_MIN = 90
+SEND_WINDOW_MIN = 12
 AUTO_REPLY = __import__('os').environ.get('AUTO_REPLY') == '1'   # 1 = agent itself sends thank-you declines and agency declines; prices/yes/unclear always go to Yulia as drafts # spread sends 15:00-16:30 Warsaw (9-10:30 am New York), both mailboxes in parallel
 BOUNCE_STOP_RATE = 0.05        # stop sending if >3% bounced
 FOLLOWUP_AFTER_DAYS = 2        # one follow-up only (Nadia rule), 48h after the first email (Yulia, 22 Dec)
