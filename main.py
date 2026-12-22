@@ -547,19 +547,13 @@ def report():
             _alert(f"не удалось прочитать ответы в ящике {b}", traceback.format_exc()[-1500:])
     st = crm.load_stats()
     by_tid = {r[11]: r for r in rows if r[11]}
-    lines = [f"Отчёт агента Quiver, {today}", "",
-             f"Отправлено за последние 24 часа: {len(sent_today)} из {C.DAILY_SEND_LIMIT}",
-             f"Проверено профилей за ночь: {st.get('profiles', '?')}, запросов API: {st.get('api_calls', '?')}"
-             f" (≈${st.get('api_calls', 0) * 12.99 / 1_500_000:.2f})",
-             f"Почему отсеяны: {st.get('reasons', {})}",
-             f"Лучшие хештеги (всего подходящих): {st.get('top_tags', [])}", "",
-             f"Новые ответы (всего ответили: {len(answered)}):"]
+    lines = []
     agreed, auto_sent, waiting = [], [], []
     for t, snip in answered.items():
         r = by_tid.get(t)
         if not r or r[9] != "replied":   # only new, not yet handled replies
             continue
-        lines.append(f"- {r[1]} ({r[3]}): {snip[:200]}")
+        lines.append(f"{r[1]} ({r[3]}): {snip[:160]}")
         try:
             n = next(i for i, x in enumerate(rows) if x is r) + 2
             full = gmail.last_reply_text(t, box=_box_of(r))
@@ -575,18 +569,27 @@ def report():
               ("Ответили (в работе)", cnt.get("replied", 0) + cnt.get("reply drafted", 0) + cnt.get("yulia replied", 0)),
               ("Согласились", cnt.get("agreed", 0)), ("Отказали", cnt.get("declined", 0)),
               ("Закрыты без ответа", cnt.get("closed", 0))]
-    lines += ["", "Статус воронки:"] + [f"- {a}: {b}" for a, b in funnel]
-    lines += ["", f"✅ Согласились сегодня ({len(agreed)}):"] + ([f"- {x}" for x in agreed] or ["- нет"])
-    lines += ["", f"⏳ Ждут вашего решения ({len(waiting)}):"] + ([f"- {x}" for x in waiting] or ["- нет"])
-    lines += ["", f"🤖 Агент сам ответил ({len(auto_sent)}):"] + ([f"- {x}" for x in auto_sent] or ["- нет"])
-    lines += ["", "Изменения в CRM:"] + ([f"- {c}" for c in changes] or ["- нет"])
     pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
-    lines += ["", f"Фолоу-ап отправлен сегодня ({len(pinged)}):"] + [f"- {r[1]}" for r in pinged]
-    lines += ["", "Кому отправлено за 24 часа:"] + [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in sent_today]
     n2 = sum(1 for r in sent_today if _box_of(r) == 2)
-    lines += ["", f"Отправлено за 24 часа: ящик 1 — {len(sent_today) - n2}, ящик 2 — {n2}"]
-    lines += ["", "Черновики ответов по правилам Нади лежат в Gmail → Черновики того ящика, куда пришёл ответ"
-              f" (ящик 1: {C.SENDER_EMAIL}, ящик 2: {gmail.box2_email() or 'не подключён'}). Отправляете вы."]
+    cost = st.get('api_calls', 0) * 12.99 / 1_500_000
+    out = [f"📊 Quiver agent · {today}", "",
+           f"📤 Отправлено за 24 ч: {len(sent_today)} из {C.DAILY_SEND_LIMIT}  (ящик 1: {len(sent_today) - n2}, ящик 2: {n2})",
+           f"🔔 Фолоу-ап сегодня: {len(pinged)}", ""]
+    out += [f"✅ СОГЛАСИЛИСЬ ({len(agreed)})"] + ([f"   • {x}" for x in agreed] or ["   нет"]) + [""]
+    out += [f"⏳ ЖДУТ ВАШЕГО РЕШЕНИЯ ({len(waiting)})"]
+    for x in waiting:
+        out += ["", "👉 " + x.replace("\n    ", "\n   ")]
+    if not waiting:
+        out += ["   нет"]
+    out += ["", f"🤖 АГЕНТ САМ ОТВЕТИЛ ({len(auto_sent)})"] + ([f"   • {x}" for x in auto_sent] or ["   нет"]) + [""]
+    out += [f"💬 НОВЫЕ ОТВЕТЫ ({len(lines)})"] + ([f"   • {x}" for x in lines] or ["   нет"]) + [""]
+    out += ["📈 ВОРОНКА"] + [f"   {e} {a}: {b}" for e, (a, b) in zip(("📨", "🗣", "🤝", "🙅", "💤"), funnel)] + [""]
+    out += ["📝 Изменения в CRM"] + ([f"   • {c}" for c in changes] or ["   нет"]) + [""]
+    out += ["✍️ Черновики ответов лежат в Gmail → Черновики (ящик 1: " + C.SENDER_EMAIL + ", ящик 2: " + (gmail.box2_email() or "не подключён") + "). Отправляете вы.", ""]
+    out += ["⚙️ Служебное (можно не читать)",
+            f"   Профилей проверено: {st.get('profiles', '?')}, запросов API: {st.get('api_calls', '?')} (≈${cost:.2f})",
+            "   Кому ушло: " + ", ".join(r[1] for r in sent_today[:40]) + (" …" if len(sent_today) > 40 else "")]
+    lines = out
     gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(agreed) + len(waiting) + len(auto_sent)} новых ответов, согласились: {len(agreed)}", "\n".join(lines))
 
 
