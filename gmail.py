@@ -2,7 +2,7 @@
 Box 1: yulia@beachheadapps.com via Gmail API (OAuth refresh token stored as GitHub secret).
 Box 2: a personal Gmail via SMTP (send) + IMAP (replies, threads, drafts) with an app password.
 Every function takes box=1|2; replies, follow-ups and drafts must use the same box as the first email."""
-import os, base64, datetime, re, time, smtplib, imaplib, email, email.utils
+import re, os, base64, datetime, re, time, smtplib, imaplib, email, email.utils
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import html as htmllib
@@ -26,10 +26,25 @@ def _svc():
 
     return build("gmail", "v1", credentials=creds, cache_discovery=False, requestBuilder=_Retry)
 
+def _sign(body):
+    """Every reply/follow-up ends with the standard signature (linked to the App Store in the HTML part)."""
+    lines = body.rstrip().splitlines()
+    while lines and re.match(r"^\s*(yulia|founder,?.*|quiver.*|warmly,?|best,?|best wishes,?)\s*$", lines[-1], re.I):
+        lines.pop()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    closing = ""
+    if lines and re.match(r"^[A-Za-z ,'!]{3,40},$", lines[-1].strip()):
+        closing = lines.pop().strip()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines) + "\n\n" + (closing or "Warmly,") + "\nYulia\nFounder, Quiver - pelvic floor exercises app"
+
+
 def _html(body):
     h = htmllib.escape(body)
     sig = "Quiver - pelvic floor exercises app"
-    h = h.replace(sig, f'<a href="{C.APP_LINK}">Quiver</a> - pelvic floor exercises app')
+    h = h.replace(sig, f'<a href="{C.APP_LINK}">{sig}</a>')
     return '<div dir="ltr">' + h.replace("\n", "<br>") + "</div>"
 
 # ---------------------------------------------------------------- box 2 settings
@@ -299,30 +314,28 @@ def first_message_id(thread_id, box=1):
     return ""
 
 def draft_reply(thread_id, to, subject, body, box=1):
+    body = _sign(body)
     subject = subject if subject.startswith("Re:") else "Re: " + subject
     if box == 2:
-        m = MIMEText(body, "plain", "utf-8")
-        m["to"], m["from"], m["subject"] = to, f"{C.SENDER_NAME} <{box2_email()}>", subject
+        m = _mime(to, subject, body, 2)
         msgs = _thread_msgs(thread_id)
         last = next((x["msgid"] for x in reversed(msgs) if x["msgid"]), "")
         if last:
             m["In-Reply-To"] = m["References"] = last
         _append_draft(m)
         return
-    m = MIMEText(body, "plain", "utf-8")
-    m["to"], m["subject"] = to, subject
+    m = _mime(to, subject, body, 1)
     raw = base64.urlsafe_b64encode(m.as_bytes()).decode()
     _svc().users().drafts().create(userId="me", body={"message": {"raw": raw, "threadId": thread_id}}).execute()
 
 def send_followup(thread_id, to, subject, body, draft_only=False, box=1):
-    """Plain-text reminder inside the same conversation, from the same mailbox as the first email."""
-    m = MIMEText(body, "plain", "utf-8")
-    m["to"], m["subject"] = to, subject
+    """Reminder inside the same conversation, from the same mailbox as the first email."""
+    body = _sign(body)
+    m = _mime(to, subject, body, box)
     mid = first_message_id(thread_id, box)
     if mid:
         m["In-Reply-To"] = m["References"] = mid
     if box == 2:
-        m["from"] = f"{C.SENDER_NAME} <{box2_email()}>"
         m["Message-ID"], m["Date"] = email.utils.make_msgid(domain="gmail.com"), email.utils.formatdate(localtime=True)
         if draft_only:
             _append_draft(m)
