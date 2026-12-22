@@ -17,7 +17,14 @@ def _svc():
         None, refresh_token=os.environ["GMAIL_REFRESH_TOKEN"],
         client_id=os.environ["GMAIL_CLIENT_ID"], client_secret=os.environ["GMAIL_CLIENT_SECRET"],
         token_uri="https://oauth2.googleapis.com/token")
-    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+    from googleapiclient.http import HttpRequest
+
+    class _Retry(HttpRequest):
+        # Gmail "Units per minute" quota: wait and retry (up to ~8 times, backoff) instead of crashing
+        def execute(self, http=None, num_retries=0):
+            return super().execute(http=http, num_retries=max(num_retries, 8))
+
+    return build("gmail", "v1", credentials=creds, cache_discovery=False, requestBuilder=_Retry)
 
 def _html(body):
     h = htmllib.escape(body)
