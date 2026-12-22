@@ -172,8 +172,12 @@ def _thread_msgs(tid):
             mt = re.search(r"X-GM-LABELS \((.*?)\)", meta)
             labels = {l.strip('"').lower() for l in re.findall(r'"[^"]*"|\S+', mt.group(1))} if mt else set()
             msg = email.message_from_bytes(item[1])
+            try:
+                ts = email.utils.parsedate_to_datetime(msg.get("Date")).timestamp()
+            except Exception:
+                ts = 0
             out.append({"from": _hdr(msg, "From"), "labels": labels, "msgid": (msg.get("Message-ID") or "").strip(),
-                        "text": _text(msg), "subject": _hdr(msg, "Subject")})
+                        "text": _text(msg), "subject": _hdr(msg, "Subject"), "ts": ts})
     return out
 
 def _is_mine(m, box):

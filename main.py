@@ -6,7 +6,7 @@ Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
 import os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS') or 10)
-import config as C, tiktok, filters, crm, writer, gmail, card
+import config as C, tiktok, filters, crm, writer, gmail, pinger, card
 
 
 def _txt(m):
@@ -669,6 +669,15 @@ def _guard(fn):
     return run
 
 
+def pingdry():
+    pinger.run(False)
+
+
+def pingnow():
+    pinger.run(True)
+    crm.set_flag("ping", str(datetime.date.today()))
+
+
 @_guard
 def morning():
     """09:00 Warsaw report (yesterday's sends + overnight US replies), then search today's creators."""
@@ -714,9 +723,18 @@ def afternoon():
     names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
              if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start]
     n_box2 = sum(1 for r in rows if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start and _box_of(r) == 2)
-    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем",
-                      f"Сегодня отправлено первых писем: {len(names)} (ящик 2: {n_box2})\n\n" + "\n".join(names) +
-                      "\n\nОтветы и черновики ответов будут в отчёте завтра в 9:00.")
+    ping_lines = []
+    fl = crm.get_flags()
+    if str(fl.get("ping_live")) == "1" and fl.get("ping") != today:
+        try:
+            ping_lines = pinger.run(True)
+            crm.set_flag("ping", today)
+        except Exception:
+            _alert("пинги не отправились", traceback.format_exc()[-3000:])
+    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем" + (f", пингов {len(ping_lines) - 1}" if len(ping_lines) > 1 else ""),
+                      f"📤 Сегодня отправлено первых писем: {len(names)} (ящик 2: {n_box2})\n\n" + "\n".join(names) +
+                      ("\n\n" + "\n".join(ping_lines) if ping_lines else "") +
+                      "\n\nОтветы и черновики ответов будут в следующем отчёте.")
 
 
 def boxtest():
@@ -822,4 +840,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "pingdry": _guard(pingdry), "ping": _guard(pingnow), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
