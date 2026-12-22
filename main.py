@@ -674,8 +674,9 @@ def pingdry():
 
 
 def pingnow():
-    pinger.run(True)
+    lines = pinger.run(True)
     crm.set_flag("ping", str(datetime.date.today()))
+    gmail.send_report(f"Quiver agent: пинги отправлены ({max(len(lines) - 1, 0)})", "\n".join(lines))
 
 
 @_guard
