@@ -195,17 +195,26 @@ def _install_send_precheck():
         return
 
     def checked():
-        out = []
-        for n, r in orig():
+        from concurrent.futures import ThreadPoolExecutor
+        rows = list(orig())
+        def live_of(item):
+            n, r = item
             try:
                 h = str(r[1]).lstrip("@")
-                live = screen_median(recent_videos(profile(h)["uid"]))
-                if live is not None and live < C.MEDIAN_MIN:
-                    crm.mark_queue(n, "removed")
-                    print(f"  precheck: @{h} live median {live:.0f} < {C.MEDIAN_MIN}, removed from queue", flush=True)
-                    continue
+                return screen_median(recent_videos(profile(h)["uid"])), None
             except Exception as e:
-                print("  precheck failed, keeping row:", str(e)[:120], flush=True)
+                return None, e
+        with ThreadPoolExecutor(8) as ex:
+            res = list(ex.map(live_of, rows))
+        out = []
+        for (n, r), (live, err) in zip(rows, res):
+            h = str(r[1]).lstrip("@")
+            if err is not None:
+                print("  precheck failed, keeping row:", str(err)[:120], flush=True)
+            elif live is not None and live < C.MEDIAN_MIN:
+                crm.mark_queue(n, "removed")
+                print(f"  precheck: @{h} live median {live:.0f} < {C.MEDIAN_MIN}, removed from queue", flush=True)
+                continue
             out.append((n, r))
         return out
     checked._prechecked = True

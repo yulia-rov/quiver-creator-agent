@@ -475,6 +475,10 @@ def sync():
     return changes
 
 
+def _indent(t):
+    return "\n".join("       " + l for l in str(t).strip().splitlines())
+
+
 def _first(r):
     n = (r[2] or r[1]).lstrip("@").split()[0] if (r[2] or r[1]) else "there"
     return n.capitalize() if n.islower() else n
@@ -499,7 +503,7 @@ def _act_on_reply(r, n, tid, full, info, ws):
         gmail.draft_reply(tid, to, subj, body, box=box)
         ws.update(f"J{n}", [["reply drafted"]])
         crm.update_creator(handle, note=f"{datetime.date.today()}: {k} (draft decline waiting)")
-        return "wait", f"{k}: черновик отказа (отправьте или удалите)" + (", " + ", ".join(flags) if flags else "")
+        return "wait", f"{k}: черновик отказа (отправьте или удалите)" + (", " + ", ".join(flags) if flags else "") + "\n    ✉️ Черновик:\n" + _indent(body)
     try:
         card_txt = card.build(handle, full, r[4], r[5], k)
     except Exception:
@@ -520,10 +524,10 @@ def _act_on_reply(r, n, tid, full, info, ws):
                               "Черновик ответа лежит в Gmail → Черновики. Строка в CRM помечена Agreed и подсвечена зелёным.")
         except Exception:
             traceback.print_exc()
-        return "agreed", "согласие, черновик ответа готов\n    " + card_txt
+        return "agreed", "согласие, черновик ответа готов\n    " + card_txt + "\n    ✉️ Черновик:\n" + _indent(body)
     label = {"PRICE": "назвала цену", "INTEREST": "интерес, цены нет", "QUESTION": "вопрос", "YES": "возможное согласие, проверьте",
              "OTHER": "неясно / автоответ"}.get(k, k)
-    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "") + "\n    " + card_txt
+    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "") + "\n    " + card_txt + "\n    ✉️ Черновик:\n" + _indent(body)
 
 
 def report():
@@ -573,28 +577,16 @@ def report():
               ("Ответили (в работе)", cnt.get("replied", 0) + cnt.get("reply drafted", 0) + cnt.get("yulia replied", 0)),
               ("Согласились", cnt.get("agreed", 0)), ("Отказали", cnt.get("declined", 0)),
               ("Закрыты без ответа", cnt.get("closed", 0))]
-    pinged = [r for r in rows if r[9] == "followed up" and r[0] == str(datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS))]
-    n2 = sum(1 for r in sent_today if _box_of(r) == 2)
-    cost = st.get('api_calls', 0) * 12.99 / 1_500_000
-    out = [f"📊 Quiver agent · {today}", "",
-           f"📤 Отправлено за 24 ч: {len(sent_today)} из {C.DAILY_SEND_LIMIT}  (ящик 1: {len(sent_today) - n2}, ящик 2: {n2})",
-           f"🔔 Фолоу-ап сегодня: {len(pinged)}", ""]
-    out += [f"✅ СОГЛАСИЛИСЬ ({len(agreed)})"] + ([f"   • {x}" for x in agreed] or ["   нет"]) + [""]
-    out += [f"⏳ ЖДУТ ВАШЕГО РЕШЕНИЯ ({len(waiting)})"]
-    for x in waiting:
-        out += ["", "👉 " + x.replace("\n    ", "\n   ")]
-    if not waiting:
-        out += ["   нет"]
-    out += ["", f"🤖 АГЕНТ САМ ОТВЕТИЛ ({len(auto_sent)})"] + ([f"   • {x}" for x in auto_sent] or ["   нет"]) + [""]
-    out += [f"💬 НОВЫЕ ОТВЕТЫ ({len(lines)})"] + ([f"   • {x}" for x in lines] or ["   нет"]) + [""]
-    out += ["📈 ВОРОНКА"] + [f"   {e} {a}: {b}" for e, (a, b) in zip(("📨", "🗣", "🤝", "🙅", "💤"), funnel)] + [""]
-    out += ["📝 Изменения в CRM"] + ([f"   • {c}" for c in changes] or ["   нет"]) + [""]
-    out += ["✍️ Черновики ответов лежат в Gmail → Черновики (ящик 1: " + C.SENDER_EMAIL + ", ящик 2: " + (gmail.box2_email() or "не подключён") + "). Отправляете вы.", ""]
-    out += ["⚙️ Служебное (можно не читать)",
-            f"   Профилей проверено: {st.get('profiles', '?')}, запросов API: {st.get('api_calls', '?')} (≈${cost:.2f})",
-            "   Кому ушло: " + ", ".join(r[1] for r in sent_today[:40]) + (" …" if len(sent_today) > 40 else "")]
-    lines = out
-    gmail.send_report(f"Quiver agent: {len(sent_today)} отправлено, {len(agreed) + len(waiting) + len(auto_sent)} новых ответов, согласились: {len(agreed)}", "\n".join(lines))
+    total = len(agreed) + len(waiting) + len(auto_sent)
+    out = [f"💬 Quiver agent · ответы креаторов · {today}", "", f"Новых ответов: {total}", ""]
+    if not total:
+        out += ["Новых ответов нет."]
+    out += ([f"✅ СОГЛАСИЛИСЬ ({len(agreed)})"] + [f"\n👉 {x}" for x in agreed] + [""]) if agreed else []
+    out += ([f"⏳ ЖДУТ ВАШЕГО РЕШЕНИЯ ({len(waiting)})"] + [f"\n👉 {x}" for x in waiting] + [""]) if waiting else []
+    out += ([f"🤖 АГЕНТ САМ ОТВЕТИЛ ({len(auto_sent)})"] + [f"   • {x}" for x in auto_sent] + [""]) if auto_sent else []
+    if total:
+        out += ["✍️ Черновики лежат также в Gmail → Черновики (ящик 1: " + C.SENDER_EMAIL + ", ящик 2: " + (gmail.box2_email() or "не подключён") + "). Отправляете вы."]
+    gmail.send_report(f"Quiver agent: новых ответов {total}" + (f", согласились {len(agreed)}" if agreed else ""), "\n".join(out))
 
 
 DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]
@@ -623,6 +615,10 @@ def diag():
 def _warsaw_now():
     from zoneinfo import ZoneInfo
     return datetime.datetime.now(ZoneInfo(C.TIMEZONE))
+
+
+def _stamp():
+    return _warsaw_now().strftime("%Y-%m-%d %H:%M")
 
 
 def _at(hour, minute=0):
@@ -688,10 +684,10 @@ def morning():
     """09:00 Warsaw report (yesterday's sends + overnight US replies), then search today's creators."""
     today = str(datetime.date.today())
     fl = crm.get_flags()
-    if fl.get("report") != today:
+    if not str(fl.get("report", "")).startswith(today):
         try:
             report()
-            crm.set_flag("report", today)
+            crm.set_flag("report", _stamp())
         except Exception:
             _alert("утренний отчёт не собрался", traceback.format_exc()[-3000:])
     if fl.get("find") != today:
@@ -727,7 +723,6 @@ def afternoon():
     # only what this run sent (not an earlier catch-up send on the same UTC day)
     names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
              if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start]
-    n_box2 = sum(1 for r in rows if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start and _box_of(r) == 2)
     ping_lines = []
     fl = crm.get_flags()
     if str(fl.get("ping_live")) == "1" and fl.get("ping") != today:
@@ -736,10 +731,11 @@ def afternoon():
             crm.set_flag("ping", today)
         except Exception:
             _alert("пинги не отправились", traceback.format_exc()[-3000:])
-    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем" + (f", пингов {len(ping_lines) - 1}" if len(ping_lines) > 1 else ""),
-                      f"📤 Сегодня отправлено первых писем: {len(names)} (ящик 2: {n_box2})\n\n" + "\n".join(names) +
-                      ("\n\n" + "\n".join(ping_lines) if ping_lines else "") +
-                      "\n\nОтветы и черновики ответов будут в следующем отчёте.")
+    n_pings = max(len(ping_lines) - 1, 0)
+    names = [n.split(",")[0] for n in names]
+    body = f"📤 Отправлено первых писем: {len(names)}\n" + "\n".join(names)
+    body += f"\n\n🔔 Пингов отправлено: {n_pings}\n" + "\n".join(ping_lines[1:] if n_pings else [])
+    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем, пингов {n_pings}", body)
 
 
 def boxtest():
@@ -836,7 +832,40 @@ def backlog():
 def report_step():
     """Standalone report (cron 08:00 and 17:00 Warsaw). Sets the flag so the morning backup does not send a second one."""
     report()
-    crm.set_flag("report", str(datetime.date.today()))
+    crm.set_flag("report", _stamp())
+
+
+def watchdog():
+    """Alerts Yulia if a scheduled report / send did not happen. Reports are re-run here; a missing send is only reported
+    (a second sender could double-send while the first one is still verifying creators)."""
+    now = _warsaw_now()
+    today = str(now.date())
+    fl = crm.get_flags()
+    problems = []
+    last = str(fl.get("report", ""))
+    for hh in (8, 17):
+        due = now.replace(hour=hh, minute=0, second=0, microsecond=0)
+        if now >= due + datetime.timedelta(minutes=20):
+            try:
+                ok = datetime.datetime.strptime(last[:16], "%Y-%m-%d %H:%M").replace(tzinfo=now.tzinfo) >= due
+            except Exception:
+                ok = False
+            if not ok:
+                problems.append(f"отчёт {hh:02d}:00 не пришёл вовремя")
+                try:
+                    report()
+                    crm.set_flag("report", _stamp())
+                    problems[-1] += " → собрала и отправила его сейчас"
+                except Exception:
+                    problems[-1] += " → повторный запуск тоже упал:\n" + traceback.format_exc()[-1500:]
+    if now >= now.replace(hour=16, minute=20, second=0, microsecond=0):
+        left = [r for r in crm.queue_ws().get_all_values()[1:] if len(r) > 9 and r[9] == "queued"]
+        if left:
+            problems.append(f"отправка в 15:00 не завершилась: в очереди осталось {len(left)} писем")
+    if problems:
+        _alert("не сработало по расписанию", "\n".join("• " + p for p in problems) +
+               "\n\nКлод уже видит этот сбой и чинит его.")
+    print("watchdog:", problems or "all fine", flush=True)
 
 
 def _term(*a):
@@ -845,4 +874,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "pingdry": _guard(pingdry), "ping": _guard(pingnow), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "watchdog": _guard(watchdog), "pingdry": _guard(pingdry), "ping": _guard(pingnow), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
