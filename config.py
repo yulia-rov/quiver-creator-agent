@@ -6,15 +6,15 @@ PER_BOX1 = int(_env.get("PER_BOX1") or 70) # first emails per day from yulia@bea
 PER_BOX2 = int(_env.get("PER_BOX2") or 70) # first emails per day from the second (personal Gmail) mailbox
 _t = int(_env.get("TARGET") or 0) # manual test runs pass a small target; 60 = old default, treated as "not set"
 DAILY_SEND_LIMIT = _t if _t and _t != 60 else PER_BOX1 + PER_BOX2 # first-email cap per day, both mailboxes
-SEND_WINDOW_MIN = 90 # spread sends 15:00-16:30 Warsaw (9-10:30 am New York), both mailboxes in parallel
-AUTO_REPLY = __import__('os').environ.get('AUTO_REPLY') == '1'  # 1 = agent itself sends polite declines (NO / agency); prices, yes and unclear replies always stay drafts for Yulia (deployed via sheet)
+SEND_WINDOW_MIN = 90
+AUTO_REPLY = __import__('os').environ.get('AUTO_REPLY') == '1'   # 1 = agent itself sends thank-you declines and agency declines; prices/yes/unclear always go to Yulia as drafts # spread sends 15:00-16:30 Warsaw (9-10:30 am New York), both mailboxes in parallel
 BOUNCE_STOP_RATE = 0.05        # stop sending if >3% bounced
 FOLLOWUP_AFTER_DAYS = 4        # one follow-up only (Nadia rule)
 
 # --- Strict creator rules (do not relax) ---
 FOLLOWERS_MIN = 1_500
 FOLLOWERS_MAX = 60_000
-MEDIAN_MIN = 2_000             # median views of 5 unpinned videos older than 7 days
+MEDIAN_MIN = 2_000             # median views of the last 5 unpinned videos
 VIEWS_PER_FOLLOWER_MIN = 0.7
 MEDIAN_VIDEOS = 5
 MIN_VIDEO_AGE_DAYS = 7
@@ -57,7 +57,7 @@ HASHTAGS = [
 ]
 
 # --- Payback numbers (Nadia) ---
-USD_PER_1000_US_VIEWS = 6
+USD_PER_1000_US_VIEWS = 5     # Yulia decision 21 Dec 2026
 MIN_US_SHARE = 0.30
 
 # --- Sender ---
@@ -69,7 +69,8 @@ TIMEZONE = "Europe/Warsaw"   # send 8:00, report 9:00
 # --- Extra filters (Yulia, 17 Dec) ---
 MIN_CREATOR_AGE = 28          # judged from bio/captions; unclear -> allowed, flagged
 MAX_DAYS_SINCE_POST = 30
-ADULT_WORDS = ["onlyfans", "only fans", "fansly", "18+", "spicy", "linktr.ee/spicy", "nsfw", "of link"]
+ADULT_WORDS = ["onlyfans", "only fans", "fansly", "18+", "spicy", "linktr.ee/spicy", "nsfw", "of link",
+               "sex toys", "kink", "escort", "adult content"]
 PAUSE_DATES = []   # Yulia 17 Dec: send through holidays
 
 # --- Account search (cheapest source: followers + bio come in the search result) ---
@@ -123,5 +124,70 @@ VIDEO_QUERIES += [
     "mom weight loss journey", "fitness mom", "busy mom workout", "mom bod", "body after kids",
     "gentle parenting", "homeschool mom", "farm mom", "military wife", "christian mom",
     "40 and fabulous", "aging gracefully", "over 45 women", "50 year old woman", "midlife crisis women",
+]
+VIDEO_QUERIES = list(dict.fromkeys(VIDEO_QUERIES))
+
+# --- added 22 Dec (Yulia): new categories ---
+HASHTAGS += [
+    "postpartumcoach", "prenatalpilates", "birthprep", "strollerworkout", "runningmom", "crossfitmom",
+    "pelvichealthpt", "barreworkout", "somaticworkout", "cyclesyncing", "pcosjourney", "ttcjourney",
+    "painfulsex", "vaginismus", "vaginaldryness", "sexaftermenopause", "intimacycoach", "sextherapist",
+]
+HASHTAGS = list(dict.fromkeys(HASHTAGS))
+
+USER_QUERIES += [
+    "postpartum coach", "pilates girl", "gym girl", "fit mama", "wellness girl", "lifestyle blogger mom",
+    "vlogger mom", "daily vlog mom", "aesthetic mom", "mom influencer", "motherhood", "mama of 2",
+    "boymama", "girlmama", "young mom", "millennial mama", "home mom", "mom fashion",
+    "mom fitness coach", "women's fitness", "pelvic floor physio", "pelvic health physical therapist",
+    "doula", "postpartum doula", "lactation consultant", "sex therapist", "sex educator",
+    "intimacy coach", "women's health", "ob gyn",
+]
+USER_QUERIES = list(dict.fromkeys(USER_QUERIES))
+
+VIDEO_QUERIES += [
+    # postpartum
+    "postpartum weight loss", "postpartum workout at home", "postpartum belly pooch", "postpartum routine",
+    "postpartum night routine", "postpartum hormones", "postpartum depression", "postpartum body acceptance",
+    "postpartum wardrobe", "postpartum life update", "3 months postpartum", "8 months postpartum",
+    "9 months postpartum", "2 years postpartum",
+    # pregnancy / birth
+    "pregnancy update", "pregnancy symptoms", "second trimester", "pregnancy fitness", "labor and delivery",
+    "hospital bag", "induction story", "epidural story", "second baby", "pregnant with second",
+    "prenatal pilates", "pregnancy yoga", "birth prep", "birth doula", "pelvic floor in pregnancy",
+    # moms / daily life
+    "mom of one", "mom of two under 3", "newborn routine", "baby wearing", "sleep training", "toddler tantrums",
+    "mom hacks", "mom lunch ideas", "mom skincare", "mom outfit", "mom shopping haul", "target haul mom",
+    "amazon mom finds", "baby led weaning", "meal prep mom",
+    # fitness for moms
+    "stroller workout", "mom gym routine", "10 minute workout mom", "abs after baby", "home pilates mom",
+    "glute workout mom", "low impact cardio mom", "beginner workout women", "gym for beginners women",
+    "lifting for women", "protein for women", "walking pad",
+    # running / crossfit
+    "running mom", "couch to 5k women", "crossfit mom", "hyrox women", "leaking when jumping",
+    "trampoline leak", "leaking when running", "marathon mom",
+    # coaches / physio
+    "women's fitness coach", "pelvic floor physio", "doula", "postpartum doula", "lactation consultant",
+    "pelvic health physical therapist",
+    # gentle fitness
+    "barre", "somatic yoga", "gentle yoga", "stretch and strengthen", "28 day challenge", "reformer pilates women",
+    # lifestyle
+    "day in my life", "week in my life", "get ready with me mom", "mom of 2 vlog", "sunday reset",
+    "morning routine", "night routine", "productive day", "clean with me", "cozy day", "apartment tour",
+    "capsule wardrobe", "skincare over 30", "coffee and cozy",
+    # women's health
+    "women's health tips", "gut health women", "cycle syncing", "period problems", "pcos",
+    "birth control side effects", "iron deficiency women", "hormone testing", "fertility journey", "ttc journey",
+    # pain / body
+    "back pain women", "hip pain", "sciatica", "tailbone pain", "constipation", "bloating",
+    # body image / confidence
+    "body image after baby", "stretch marks", "loose skin", "mom tummy", "confidence after kids",
+    "self love journey", "glow up after baby", "wedding weight", "couple fitness", "wife life",
+    # intimacy / pain during sex / libido
+    "painful sex", "pain during sex", "vaginismus", "vaginal dryness", "low libido women",
+    "how to get your libido back", "sex after baby", "sex after menopause", "pleasure gap",
+    "intimacy in marriage", "mismatched libido", "women's pleasure", "couples wellness",
+    # life transitions
+    "divorce journey", "empty nest", "just turned 40", "newlywed", "trying to conceive",
 ]
 VIDEO_QUERIES = list(dict.fromkeys(VIDEO_QUERIES))
