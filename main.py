@@ -371,10 +371,13 @@ def followups():
         if b == 2 and not gmail.box2_enabled():
             continue
         answered.update(gmail.replies([r[11] for _, r in todo if _box_of(r) == b], box=b))
+    sent_n = 0
     for row_no, r in todo:
         box = _box_of(r)
         if r[11] in answered or (box == 2 and not gmail.box2_enabled()):
             continue
+        if sent_n >= getattr(C, "FOLLOWUP_MAX_PER_RUN", 60):
+            break
         hi = re.match(r"Hi ([^,\n]+),", r[8] or "")
         first = hi.group(1).strip() if hi else "there"   # same name as in the first email
         try: # same mailbox as the first email, same conversation
@@ -382,6 +385,7 @@ def followups():
         except Exception:
             traceback.print_exc(); continue
         ws.update(f"J{row_no}", [["followed up"]])
+        sent_n += 1
         if not DRY:
             crm.update_creator(r[1], reminder=str(datetime.date.today()), note="follow-up sent by agent")
         time.sleep(random.uniform(20, 60))

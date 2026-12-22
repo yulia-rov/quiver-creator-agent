@@ -9,7 +9,8 @@ DAILY_SEND_LIMIT = _t if _t and _t != 60 else PER_BOX1 + PER_BOX2 # first-email 
 SEND_WINDOW_MIN = 90
 AUTO_REPLY = __import__('os').environ.get('AUTO_REPLY') == '1'   # 1 = agent itself sends thank-you declines and agency declines; prices/yes/unclear always go to Yulia as drafts # spread sends 15:00-16:30 Warsaw (9-10:30 am New York), both mailboxes in parallel
 BOUNCE_STOP_RATE = 0.05        # stop sending if >3% bounced
-FOLLOWUP_AFTER_DAYS = 4        # one follow-up only (Nadia rule)
+FOLLOWUP_AFTER_DAYS = 1        # one follow-up only (Nadia rule), 24h after the first email (Yulia, 22 Dec)
+FOLLOWUP_MAX_PER_RUN = 60      # safety cap: the backlog is worked off over a few days, oldest first
 
 # --- Strict creator rules (do not relax) ---
 FOLLOWERS_MIN = 1_500
