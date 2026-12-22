@@ -6,7 +6,7 @@ Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
 import os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS') or 10)
-import config as C, tiktok, filters, crm, writer, gmail
+import config as C, tiktok, filters, crm, writer, gmail, card
 
 
 def _txt(m):
@@ -496,6 +496,10 @@ def _act_on_reply(r, n, tid, full, info, ws):
         ws.update(f"J{n}", [["reply drafted"]])
         crm.update_creator(handle, note=f"{datetime.date.today()}: {k} (draft decline waiting)")
         return "wait", f"{k}: черновик отказа (отправьте или удалите)" + (", " + ", ".join(flags) if flags else "")
+    try:
+        card_txt = card.build(handle, full, r[4], r[5], k)
+    except Exception:
+        card_txt = ''
     body = writer.reply_draft(handle, r[5], r[4], full)
     gmail.draft_reply(tid, to, subj, body, box=box)
     ws.update(f"J{n}", [["reply drafted"]])
@@ -512,10 +516,10 @@ def _act_on_reply(r, n, tid, full, info, ws):
                               "Черновик ответа лежит в Gmail → Черновики. Строка в CRM помечена Agreed и подсвечена зелёным.")
         except Exception:
             traceback.print_exc()
-        return "agreed", "согласие, черновик ответа готов"
+        return "agreed", "согласие, черновик ответа готов\n    " + card_txt
     label = {"PRICE": "назвала цену", "INTEREST": "интерес, цены нет", "QUESTION": "вопрос", "YES": "возможное согласие, проверьте",
              "OTHER": "неясно / автоответ"}.get(k, k)
-    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "")
+    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "") + "\n    " + card_txt
 
 
 def report():
@@ -803,10 +807,16 @@ def backlog():
     print("\n".join(lines)[:3000], flush=True)
 
 
+def report_step():
+    """Standalone report (cron 08:00 and 17:00 Warsaw). Sets the flag so the morning backup does not send a second one."""
+    report()
+    crm.set_flag("report", str(datetime.date.today()))
+
+
 def _term(*a):
     raise SystemExit("terminated")
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": find, "send": send, "report": report, "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
