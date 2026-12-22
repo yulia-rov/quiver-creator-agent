@@ -5,6 +5,9 @@ on:
     # backups below only if cron-job.org failed; finished steps are skipped
     - cron: "37 8 * * *"   # morning backup
     - cron: "37 14 * * *"  # afternoon backup
+    - cron: "25 7 * * *"   # watchdog 08:25 Warsaw (morning report must have arrived)
+    - cron: "30 15 * * *"  # watchdog 16:30 Warsaw (15:00 send must be finished)
+    - cron: "25 16 * * *"  # watchdog 17:25 Warsaw (evening report must have arrived)
   workflow_dispatch:
     inputs:
       step:
@@ -18,7 +21,7 @@ on:
         description: "how many creators to find (test: 3; 60 = full daily plan, 70+70)"
         default: "60"
 concurrency:
-  group: quiver-agent${{ (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || startsWith(inputs.step, 'ping') && '-ping' || (inputs.step == 'find' || inputs.step == 'morning') && '-find' || '' }}
+  group: quiver-agent${{ (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || startsWith(inputs.step, 'ping') && '-ping' || (inputs.step == 'find' || inputs.step == 'morning') && '-find' || (inputs.step == 'watchdog' || github.event.schedule == '25 7 * * *' || github.event.schedule == '30 15 * * *' || github.event.schedule == '25 16 * * *') && '-watchdog' || '' }}
   cancel-in-progress: false
 jobs:
   run:
@@ -51,6 +54,6 @@ jobs:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           case "$SCHED" in
-            "37 8 * * *") STEP=morning;; "37 14 * * *") STEP=afternoon;; *) STEP="$STEP_IN";;
+            "37 8 * * *") STEP=morning;; "37 14 * * *") STEP=afternoon;; "25 7 * * *"|"30 15 * * *"|"25 16 * * *") STEP=watchdog;; *) STEP="$STEP_IN";;
           esac
           python -u main.py "$STEP"
