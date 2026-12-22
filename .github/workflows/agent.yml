@@ -54,6 +54,6 @@ jobs:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           case "$SCHED" in
-            "37 8 * * *") STEP=morning;; "37 14 * * *") STEP=afternoon;; "25 7 * * *"|"30 15 * * *"|"25 16 * * *") STEP=watchdog;; *) STEP="$STEP_IN";;
+            "37 8 * * *") STEP=morning; [ "$(TZ=Europe/Warsaw date +%-H)" -lt 12 ] || STEP=skip;; "37 14 * * *") STEP=afternoon; [ "$(TZ=Europe/Warsaw date +%-H)" -lt 18 ] || STEP=skip;; "25 7 * * *"|"30 15 * * *"|"25 16 * * *") STEP=watchdog;; *) STEP="$STEP_IN";;
           esac
-          python -u main.py "$STEP"
+          [ "$STEP" = skip ] && echo "skipped: late backup run" || python -u main.py "$STEP"
