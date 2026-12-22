@@ -8,7 +8,7 @@ MIN_AGE_H, MAX_AGE_D = 24, 30
 MARK = re.compile(r"get buried|got buried", re.I)                       # our ping phrase -> already pinged
 AUTO = re.compile(r"mailer-daemon|postmaster|no-?reply|donotreply", re.I)
 AUTO_TXT = re.compile(r"auto-?reply|automatic reply|out of (the )?office|vacation responder|undeliverable", re.I)
-THEY_NO = re.compile(r"not interested|no thank|pass on|not a fit|unsubscribe|stop (emailing|contacting|writing)|remove me|not comfortable", re.I)
+THEY_NO = re.compile(r"won(?:'|’)t work|not going to work|doesn(?:'|’)t work for me|not interested|no thank|pass on|not a fit|unsubscribe|stop (emailing|contacting|writing)|remove me|not comfortable", re.I)
 WE_CLOSED = re.compile(r"no rush|we(?:'|’)ll wait|we will wait|take your time|whenever you(?:'|’)re ready|can(?:'|’)?t afford|cannot afford|"
                        r"focus(?:ed)? on (?:the )?us|merry christmas|happy holidays|all the best|wish you|we(?:'|’)ll be in touch|"
                        r"let(?:'|’)s (?:revisit|reconnect)|talk (?:in|after) (?:january|the new year)", re.I)
@@ -30,10 +30,15 @@ def body_for(name, variant):
     return f"Hi {name},\n\njust checking my last message didn't get buried!" + (f" {mid}" if mid else "") + "\n\n" + ENDING
 
 
+NOT_NAMES = {"the", "miss", "mrs", "mr", "dr", "team", "official", "frugal", "mama", "mom", "mommy", "life", "diary", "journey", "hello", "info", "contact", "collab", "collabs"}
+
 def _first_name(frm):
     n, _ = email.utils.parseaddr(frm)
-    m = re.match(r"[A-Za-zÀ-ÿ'’-]{2,}", n.strip())
-    return m.group(0).capitalize() if m else "there"
+    m = re.match(r"[A-Za-zÀ-ÿ'’-]{3,}", n.strip())
+    w = m.group(0).capitalize() if m else ""
+    if not w or w.lower() in NOT_NAMES or not re.search(r"[aeiouyà-ÿ]", w.lower()):
+        return "there"
+    return w
 
 
 def _is_auto(m):
