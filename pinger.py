@@ -20,7 +20,7 @@ OFFER = re.compile(r"\$\s?\d|upfront|per full|25k|10k|premium|one organic", re.I
 ENDING = ('If the timing or the budget doesn\'t work, a quick "no" is totally fine. And thank you for your time either way!\n\n'
           "Warmly,\nYulia\nFounder, Quiver - pelvic floor exercises app")
 LINES = {
-    "screenshot": "Whenever you have a minute, a screenshot of your audience by country (TikTok Analytics → Viewers) is all I need to move forward.",
+    "screenshot": "Whenever you have a minute, a screenshot of your audience by country and gender (TikTok Analytics → Viewers) is all I need to move forward.",
     "offer": "Happy to answer any questions about the offer.",
     "other": "",
 }
