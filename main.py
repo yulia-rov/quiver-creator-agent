@@ -695,7 +695,7 @@ def morning():
         _top_up(max(_at(14, 30).timestamp(), time.time() + 45 * 60))
         crm.set_flag("find", today)
         have = _today_count()
-        if have < 30:
+        if have < C.DAILY_SEND_LIMIT:
             _alert(f"найдено только {have} креаторов на сегодня",
                    f"В очереди на сегодня {have} из {C.DAILY_SEND_LIMIT}. Отправка в 15:00 уйдёт этим {have}.\n"
                    f"Причины отсева: {crm.load_stats().get('reasons', {})}")
@@ -734,6 +734,9 @@ def afternoon():
     n_pings = max(len(ping_lines) - 1, 0)
     names = [n.split(",")[0] for n in names]
     body = f"📤 Отправлено первых писем: {len(names)}\n" + "\n".join(names)
+    if len(names) < C.DAILY_SEND_LIMIT:
+        _alert(f"отправлено {len(names)} из {C.DAILY_SEND_LIMIT}",
+               f"Сегодня первых писем: {len(names)} из {C.DAILY_SEND_LIMIT}.\nПричины отсева при поиске: {crm.load_stats().get('reasons', {})}")
     body += f"\n\n🔔 Пингов отправлено: {n_pings}\n" + "\n".join(ping_lines[1:] if n_pings else [])
     gmail.send_report(f"Quiver agent: отправлено {len(names)} писем, пингов {n_pings}", body)
 
