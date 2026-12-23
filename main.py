@@ -863,7 +863,7 @@ def watchdog():
     fl = crm.get_flags()
     problems = []
     last = str(fl.get("report", ""))
-    for hh in (8, 17):
+    for hh in (8,):  # only the 08:00 replies report (decided 23 Dec)
         due = now.replace(hour=hh, minute=0, second=0, microsecond=0)
         if now >= due + datetime.timedelta(minutes=20):
             try:
