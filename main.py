@@ -133,11 +133,11 @@ def find(target=None):
             except Exception as e:
                 print("  video search error", e, flush=True); return None
         jobs = [(q, page) for page in range(5) for q in vq]
-        for i in range(0, len(jobs), 6):
+        for i in range(0, len(jobs), 4):
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break
-            batch = jobs[i:i + 6]
-            with ThreadPoolExecutor(max_workers=6) as sp:
+            batch = jobs[i:i + 4]
+            with ThreadPoolExecutor(max_workers=4) as sp:
                 fetched = list(sp.map(_fetch, batch))
             for (q, page), users_ in zip(batch, fetched):
                 if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
