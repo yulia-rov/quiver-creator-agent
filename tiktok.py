@@ -35,7 +35,8 @@ def _get(path, **params):
             print(f"  API {path} error {e.__class__.__name__}", flush=True); continue
         print(f"  API {path.split('/')[2]} {r.status_code} {time.time()-t0:.1f}s calls={CALLS}", flush=True)
         if r.status_code == 429:
-            if "quota" in r.text.lower() or "exceeded" in r.text.lower():
+            _t = r.text.lower()
+            if "monthly" in _t and "per second" not in _t and "rate" not in _t:
                 raise RuntimeError("Tokapi monthly quota exceeded - upgrade plan")
             time.sleep(3 * (attempt + 1)); continue
         if r.status_code in (401, 403):
