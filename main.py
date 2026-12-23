@@ -84,14 +84,15 @@ def find(target=None):
             except Exception:
                 traceback.print_exc()
 
-    def _video(q, page):
+    def _video(q, page, users=None):
         print(f"video '{q}' p{page}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
-        try:
-            users = tiktok.search_videos(q, offset=page * 30)
-        except RuntimeError:
-            raise
-        except Exception as e:
-            print("  video search error", e, flush=True); return
+        if users is None:
+            try:
+                users = tiktok.search_videos(q, offset=page * 30)
+            except RuntimeError:
+                raise
+            except Exception as e:
+                print("  video search error", e, flush=True); return
 
         fresh = []
         for p in users:
@@ -123,11 +124,27 @@ def find(target=None):
         # ---- Phase 0: VIDEO search (authors of videos that currently get views) ----
         vq = C.VIDEO_QUERIES[:]
         random.shuffle(vq)
-        for page in range(5):
-            for q in vq:
+        def _fetch(job):
+            q_, pg_ = job
+            try:
+                return tiktok.search_videos(q_, offset=pg_ * 30)
+            except RuntimeError:
+                raise
+            except Exception as e:
+                print("  video search error", e, flush=True); return None
+        jobs = [(q, page) for page in range(5) for q in vq]
+        for i in range(0, len(jobs), 6):
+            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                break
+            batch = jobs[i:i + 6]
+            with ThreadPoolExecutor(max_workers=6) as sp:
+                fetched = list(sp.map(_fetch, batch))
+            for (q, page), users_ in zip(batch, fetched):
                 if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                     break
-                _video(q, page)
+                if users_ is None:
+                    continue
+                _video(q, page, users_)
 
         # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
         uq = C.USER_QUERIES[:]
