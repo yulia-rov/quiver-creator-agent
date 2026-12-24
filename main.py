@@ -29,7 +29,7 @@ def find(target=None):
     stats = crm.load_tag_stats()
     for t in C.HASHTAGS:
         stats.setdefault(t, {"requests": 0, "profiles": 0, "passes": 0, "replies": 0})
-    target = target or C.DAILY_SEND_LIMIT
+    target = target or (C.DAILY_SEND_LIMIT + 30)   # buffer: ~30 extra so 140 is reached even if some fall out
     ok, reasons, seen, rejected = [], {}, set(), []
     def check(p):
         h = p["handle"]
