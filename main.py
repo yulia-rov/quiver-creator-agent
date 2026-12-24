@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS') or 10)
 import config as C, tiktok, filters, crm, writer, gmail, pinger, card
 
+C_SKIP_DAYS = {"2026-12-25"}   # Christmas: no sending
+
 
 def _txt(m):
     return next(b.text for b in m.content if getattr(b, "type", "") == "text")
@@ -323,6 +325,8 @@ def _sent_today_by_box():
     return used
 
 def send():
+    if str(datetime.date.today()) in C_SKIP_DAYS:
+        print("no sending today (holiday)"); return
     if paused():
         print("paused"); return
     rows = crm.queued_today()
@@ -721,6 +725,8 @@ def morning():
 @_guard
 def afternoon():
     """15:00-16:00 Warsaw = 9-10 am New York: send today's first emails + follow-ups."""
+    if str(datetime.date.today()) in C_SKIP_DAYS:
+        print("no sending today (holiday)"); return
     today = str(datetime.date.today())
     if crm.get_flags().get("send") == today:
         # a later run (e.g. GitHub backup) must still send rows left in the queue
