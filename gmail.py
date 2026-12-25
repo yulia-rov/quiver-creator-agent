@@ -99,12 +99,13 @@ def _folders(c):
             mt = re.match(r'\((?P<fl>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+"?(?P<name>.*?)"?$', s)
             if not mt:
                 continue
-            for key, flag in (("all", "\\All"), ("sent", "\\Sent"), ("drafts", "\\Drafts")):
+            for key, flag in (("all", "\\All"), ("sent", "\\Sent"), ("drafts", "\\Drafts"), ("trash", "\\Trash")):
                 if flag.lower() in mt.group("fl").lower().split():
                     _FOLDERS[key] = mt.group("name")
         _FOLDERS.setdefault("all", "[Gmail]/All Mail")
         _FOLDERS.setdefault("sent", "[Gmail]/Sent Mail")
         _FOLDERS.setdefault("drafts", "[Gmail]/Drafts")
+        _FOLDERS.setdefault("trash", "[Gmail]/Trash")
     return _FOLDERS
 
 def _quote(s):
@@ -451,3 +452,72 @@ def unanswered(box=1, days=30, limit=100):
             print("unanswered box1 err", tid, repr(e)[:200], flush=True)
     print("box1 scan stat:", stat, flush=True)
     return out
+
+
+# ---------------------------------------------------------------- bounces: find + trash
+
+_DSN_FROM = re.compile(r"mailer-daemon|postmaster", re.I)
+_HARD = re.compile(r"couldn.?t be found|could not be found|wasn.?t delivered|was not delivered|does not exist|user unknown|"
+                   r"no such user|unable to receive|address not found|invalid recipient|recipient address rejected|5\.1\.1|550", re.I)
+_SOFT = re.compile(r"delayed|temporar|try again|mailbox full|over quota|too many|4\.\d\.\d", re.I)
+
+def _is_hard_bounce(text):
+    return bool(_HARD.search(text or "")) and not _SOFT.search(text or "")
+
+def find_bounce_threads(box=1, days=3):
+    """Hard-bounced threads of the last days: [{thread, hard, human_reply}]. A thread holds our email + the bounce."""
+    out = {}
+    if box == 2:
+        if not box2_enabled():
+            return []
+        c = _all_mail()
+        tids = {_thrid_of(c, u) for u in _gm_raw(c, f"(from:mailer-daemon OR from:postmaster) newer_than:{days}d -in:trash")}
+        for t in filter(None, tids):
+            dsn, human = [], False
+            for m in _thread_msgs(t):
+                if "\\draft" in m["labels"]:
+                    continue
+                if _DSN_FROM.search(m["from"]):
+                    dsn.append(m["text"][:1500])
+                elif not _is_mine(m, 2):
+                    human = True
+            out[t] = {"thread": t, "hard": any(_is_hard_bounce(x) for x in dsn), "human_reply": human}
+        return list(out.values())
+    s = _svc().users()
+    ids, tok = [], None
+    while True:
+        r = s.messages().list(userId="me", q=f"(from:mailer-daemon OR from:postmaster) newer_than:{days}d -in:trash",
+                              maxResults=200, pageToken=tok).execute()
+        ids += [m["threadId"] for m in r.get("messages", [])]
+        tok = r.get("nextPageToken")
+        if not tok:
+            break
+    for t in dict.fromkeys(ids):
+        th = s.threads().get(userId="me", id=t, format="metadata", metadataHeaders=["From"]).execute()
+        dsn, human = [], False
+        for m in th.get("messages", []):
+            if "DRAFT" in m.get("labelIds", []):
+                continue
+            f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
+            if _DSN_FROM.search(f):
+                dsn.append(m.get("snippet", ""))
+            elif "SENT" not in m.get("labelIds", []) and C.SENDER_EMAIL.lower() not in f.lower():
+                human = True
+        out[t] = {"thread": t, "hard": any(_is_hard_bounce(x) for x in dsn), "human_reply": human}
+    return list(out.values())
+
+def trash_thread(thread_id, box=1):
+    """Move the whole thread (our email + the bounce) to Trash (recoverable). Box 1 needs the gmail.modify scope."""
+    if box == 2:
+        c = _imap()
+        typ, _ = c.select(_quote(_folders(c)["all"]))
+        if typ != "OK":
+            raise RuntimeError("IMAP: cannot open All Mail for writing")
+        uids = _search(c, "X-GM-THRID", str(int(thread_id, 16)))
+        if uids:
+            typ, _ = c.uid("COPY", b",".join(uids).decode(), _quote(_folders(c)["trash"]))
+            if typ != "OK":
+                raise RuntimeError("IMAP: copy to Trash failed")
+        return len(uids)
+    _svc().users().threads().trash(userId="me", id=thread_id).execute()
+    return 1

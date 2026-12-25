@@ -346,12 +346,12 @@ def send():
         box = max(open_boxes, key=lambda b: (left[b], -b)) # alternate: the box with more room goes next
         if sent and sent % 10 == 0:
             total = _sent_last_24h()
-            if total >= 20 and gmail.bounces_since(24) / total > C.BOUNCE_STOP_RATE:
+            if total >= 20 and (gmail.bounces_since(24) + _bounced_24h_rows()) / total > C.BOUNCE_STOP_RATE:
                 _alert("остановка: много недоставленных писем",
                        f"За сутки отправлено {total}, вернулось больше {int(C.BOUNCE_STOP_RATE*100)}%. Отправка остановлена, остальные остались в очереди.")
                 print("bounce rate too high, stopping"); break
         try:
-            tid = gmail.send(r[3], r[7], r[8], draft_only=DRY, box=box)
+            tid = gmail.send(r[3].strip().lstrip("._%+-"), r[7], r[8], draft_only=DRY, box=box)
         except Exception:
             fails[box] += 1
             crm.mark_queue(row_no, "error", box=box); traceback.print_exc()
@@ -851,6 +851,76 @@ def daily():
         traceback.print_exc()
     _build_tomorrow()
 
+def _bounced_24h_rows():
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+    n = 0
+    for r in crm.queue_ws().get_all_values()[1:]:
+        try:
+            if len(r) > 10 and r[9] == "bounced" and datetime.datetime.strptime(r[10], "%Y-%m-%d %H:%M UTC") >= since:
+                n += 1
+        except Exception:
+            pass
+    return n
+
+
+def cleanup_bounces():
+    """Hard bounces ("address not found"): trash the thread (our email + the bounce) in the mailbox it came to, mark the
+    queue row 'bounced', put the handle on 'Do not contact' and delete the Creators row. Never touches threads where the
+    creator really wrote back, nor Creators rows that are not plain 'Sent'. Returns a summary dict."""
+    res = {"removed": 0, "mail_trashed": 0, "mail_failed": 0, "skipped": [], "errors": []}
+    rows = crm.queue_ws().get_all_values()
+    by_thread = {}
+    for n, r in enumerate(rows):
+        if n and len(r) > 11 and r[11].strip():
+            by_thread[(_box_of(r), r[11].strip())] = (n + 1, r)
+    for box in ([1, 2] if gmail.box2_enabled() else [1]):
+        try:
+            found = gmail.find_bounce_threads(box)
+        except Exception:
+            traceback.print_exc(); res["errors"].append(f"box {box}: cannot read bounces"); continue
+        for b in found:
+            if not b["hard"]:
+                continue
+            hit = by_thread.get((box, b["thread"]))
+            if b["human_reply"]:
+                res["skipped"].append(f"{hit[1][1] if hit else b['thread']}: the creator also wrote back, left as is"); continue
+            if not hit:
+                continue  # not one of our queue emails: do not touch
+            row_no, r = hit
+            try:
+                if DRY:
+                    print("DRY bounce", r[1]); continue
+                if r[9] != "bounced":   # CRM part only once; a retry only re-tries the mailbox trash
+                    state = crm.do_not_contact(r[1], r[3])
+                    if state != "removed":
+                        res["skipped"].append(f"{r[1]}: {state}"); continue
+                    crm.queue_ws().update(f"J{row_no}", [["bounced"]])
+                    res["removed"] += 1
+            except Exception:
+                traceback.print_exc(); res["errors"].append(f"{r[1]}: CRM"); continue
+            try:
+                gmail.trash_thread(b["thread"], box)
+                res["mail_trashed"] += 1
+            except Exception as e:
+                traceback.print_exc(); res["mail_failed"] += 1
+                res.setdefault("failed_threads", []).append((box, b["thread"], str(e)[:120]))
+    print("bounce cleanup:", res, flush=True)
+    txt = "\n".join(res["errors"] + res["skipped"])
+    if res["mail_failed"]:
+        scope = any(("insufficient" in f[2].lower() or "403" in f[2]) for f in res.get("failed_threads", []))
+        flag_key = "bounce_trash_scope_alert"
+        if scope and crm.get_flags().get(flag_key):
+            pass  # told Yulia once already: mailbox 1 token has no permission to delete
+        else:
+            txt += (f"\n{res['mail_failed']} bounce threads could not be moved to Trash (the CRM was cleaned): "
+                    + str(res.get("failed_threads", [])[:3]))
+            if scope:
+                crm.set_flag(flag_key, datetime.date.today().isoformat())
+    if txt.strip():
+        _alert("bounce cleanup needs a look", txt.strip())
+    return res
+
+
 def reminders():
     """Manual retry: ONLY reminders (48h, no reply) + the mail to Yulia. No first emails, no search.
     Safe to run repeatedly: anyone already reminded or who replied is skipped."""
@@ -983,4 +1053,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()

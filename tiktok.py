@@ -14,7 +14,7 @@ P_USERNAME = "/v1/user/username/{u}"                                   # handle 
 P_USER_POSTS = os.environ.get("TOKAPI_P_USER_POSTS", "/v1/post/user/{id}/posts")
 P_SEARCH_POSTS = os.environ.get("TOKAPI_P_SEARCH_POSTS", "/v1/search/post")  # ?keyword=
 
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+EMAIL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")  # must start with a letter/digit (no stray "-" from the bio)
 CALLS = 0
 DEADLINE = 0  # unix time; find stops after it
 import threading

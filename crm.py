@@ -8,6 +8,7 @@ from google.oauth2.service_account import Credentials
 SHEET_ID = os.environ.get("CRM_SHEET_ID", "1bl2mYzrt79GgzxzFsd4l4AyDdWYaH9c9iiWAS369-XU")
 TAB = "Creators"
 QUEUE_TAB = "Agent queue"
+DNC_TAB = "Do not contact"   # handle, email, date, reason (bounced addresses: the search never picks them again)
 
 
 def _client():
@@ -23,7 +24,7 @@ def known_handles_and_emails():
     handles, emails = set(), set()
     norm = lambda s: s.strip().lstrip("@").lower()
     for tab, h_col, e_col in [("Creators", 0, 7), ("Deals", 0, None),
-                              ("Payments", 0, 5), (QUEUE_TAB, 1, 3)]:
+                              ("Payments", 0, 5), (QUEUE_TAB, 1, 3), (DNC_TAB, 0, 1)]:
         try:
             rows = sh.worksheet(tab).get_all_values()
         except gspread.WorksheetNotFound:
@@ -238,3 +239,29 @@ for _cls, _names in [(gspread.Worksheet, ["get_all_values", "acell", "col_values
                      (gspread.Client, ["open_by_key"])]:
     for _n in _names:
         setattr(_cls, _n, _read_retry(getattr(_cls, _n)))
+
+
+def do_not_contact(handle, email, reason="bounced (address not found)"):
+    """Add to the hidden 'Do not contact' list, then DELETE the creator's row from Creators (only if still plain 'Sent').
+    Returns 'removed' | 'skipped: <why>'."""
+    sh = _client()
+    try:
+        d = sh.worksheet(DNC_TAB)
+    except gspread.WorksheetNotFound:
+        d = sh.add_worksheet(DNC_TAB, rows=500, cols=4)
+        d.update("A1:D1", [["handle", "email", "date", "reason"]])
+        try:
+            d.hide()
+        except Exception:
+            pass
+    h = "@" + handle.lstrip("@").lower()
+    if h not in [x.strip().lower() for x in d.col_values(1)]:
+        d.append_rows([[h, email, datetime.date.today().isoformat(), reason]], value_input_option="RAW")
+    ws, row = creators_row(handle)
+    if not row:
+        return "removed"  # nothing in Creators
+    status = (ws.acell(f"J{row}").value or "").strip().lower()
+    if status not in ("sent", ""):
+        return f"skipped: Creators status is '{status}'"
+    ws.delete_rows(row)
+    return "removed"
