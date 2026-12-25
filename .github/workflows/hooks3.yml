@@ -1,7 +1,6 @@
 name: hooks-scan3
 on:
-  schedule:
-    - cron: "0 1 * * *"
+  # schedule removed 26 Dec (Yulia): run manually via workflow_dispatch
   workflow_dispatch:
 permissions:
   contents: write

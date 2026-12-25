@@ -1,7 +1,6 @@
 name: nightly-backgrounds
 on:
-  schedule:
-    - cron: "30 2 * * *"
+  # schedule removed 26 Dec (Yulia): run manually via workflow_dispatch
   push:
     paths:
       - assets/backgrounds/RUN_NOW

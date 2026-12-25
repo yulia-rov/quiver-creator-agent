@@ -1,7 +1,6 @@
 name: hook-radar
 on:
-  schedule:
-    - cron: "0 1 * * *"
+  # schedule removed 26 Dec (Yulia): run manually via workflow_dispatch
   workflow_dispatch:
   push:
     paths:
