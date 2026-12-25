@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "daily (= afternoon) / find / send / watchdog / boxtest"
+        description: "daily (= afternoon) / reminders (only reminders) / find / send / watchdog / boxtest"
         required: true
         default: "find"
       max_calls:

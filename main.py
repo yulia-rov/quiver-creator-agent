@@ -851,6 +851,19 @@ def daily():
         traceback.print_exc()
     _build_tomorrow()
 
+def reminders():
+    """Manual retry: ONLY reminders (48h, no reply) + the mail to Yulia. No first emails, no search.
+    Safe to run repeatedly: anyone already reminded or who replied is skipped."""
+    try:
+        res = followups()
+    except Exception:
+        traceback.print_exc()
+        res = {"sent": 0, "crm_fail": 0, "eligible": 0, "errors": ["reminders crashed: " + traceback.format_exc()[-500:]]}
+    try:
+        _report_reminders(res)
+    except Exception:
+        traceback.print_exc()
+
 afternoon = daily            # cron-job.org 15:00 job still calls step "afternoon"
 
 def morning():
@@ -970,4 +983,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "daily": daily, "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
