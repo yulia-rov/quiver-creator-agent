@@ -908,14 +908,9 @@ def cleanup_bounces():
     txt = "\n".join(res["errors"] + res["skipped"])
     if res["mail_failed"]:
         scope = any(("insufficient" in f[2].lower() or "403" in f[2]) for f in res.get("failed_threads", []))
-        flag_key = "bounce_trash_scope_alert"
-        if scope and crm.get_flags().get(flag_key):
-            pass  # told Yulia once already: mailbox 1 token has no permission to delete
-        else:
+        if not scope:  # a missing permission is not mailed to Yulia (she asked for no such letters)
             txt += (f"\n{res['mail_failed']} bounce threads could not be moved to Trash (the CRM was cleaned): "
                     + str(res.get("failed_threads", [])[:3]))
-            if scope:
-                crm.set_flag(flag_key, datetime.date.today().isoformat())
     if txt.strip():
         _alert("bounce cleanup needs a look", txt.strip())
     return res
