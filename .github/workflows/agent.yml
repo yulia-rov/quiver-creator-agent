@@ -1,17 +1,14 @@
 name: quiver-agent
 on:
   schedule:
-    # main start: cron-job.org at 09:00 and 15:00 Warsaw (workflow_dispatch)
-    # backups below only if cron-job.org failed; finished steps are skipped
-    - cron: "37 8 * * *"   # morning backup
-    - cron: "37 14 * * *"  # afternoon backup
-    - cron: "25 7 * * *"   # watchdog 08:25 Warsaw (morning report must have arrived)
-    - cron: "30 15 * * *"  # watchdog 16:30 Warsaw (15:00 send must be finished)
-    - cron: "25 16 * * *"  # watchdog 17:25 Warsaw (evening report must have arrived)
+    # The only start of the daily run is cron-job.org at 15:00 Warsaw (workflow_dispatch, step "afternoon" = daily).
+    # Below: independent check of the first emails. Fires twice (winter/summer time), the code runs only 15:45-16:15 Warsaw.
+    - cron: "50 13 * * *"
+    - cron: "50 14 * * *"
   workflow_dispatch:
     inputs:
       step:
-        description: "find / send / report / morning / afternoon / boxtest / backlog"
+        description: "daily (= afternoon) / find / send / watchdog / boxtest"
         required: true
         default: "find"
       max_calls:
@@ -21,7 +18,7 @@ on:
         description: "how many creators to find (test: 3; 60 = full daily plan, 70+70)"
         default: "60"
 concurrency:
-  group: quiver-agent${{ (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || startsWith(inputs.step, 'ping') && '-ping' || (inputs.step == 'find' || inputs.step == 'morning') && '-find' || (inputs.step == 'watchdog' || github.event.schedule == '25 7 * * *' || github.event.schedule == '30 15 * * *' || github.event.schedule == '25 16 * * *') && '-watchdog' || '' }}
+  group: quiver-agent${{ (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || (inputs.step == 'watchdog' || github.event.schedule != '') && '-watchdog' || '' }}
   cancel-in-progress: false
 jobs:
   run:
@@ -54,6 +51,6 @@ jobs:
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: |
           case "$SCHED" in
-            "37 8 * * *") STEP=morning; [ "$(TZ=Europe/Warsaw date +%-H)" -lt 12 ] || STEP=skip;; "37 14 * * *") STEP=afternoon; [ "$(TZ=Europe/Warsaw date +%-H)" -lt 18 ] || STEP=skip;; "25 7 * * *"|"30 15 * * *"|"25 16 * * *") STEP=watchdog;; *) STEP="$STEP_IN";;
+            "50 13 * * *"|"50 14 * * *") STEP=watchdog;; *) STEP="$STEP_IN";;
           esac
           [ "$STEP" = skip ] && echo "skipped: late backup run" || python -u main.py "$STEP"

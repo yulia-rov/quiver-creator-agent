@@ -336,7 +336,7 @@ def send():
     used = _sent_today_by_box()
     left = {b: max(plan[b] - used[b], 0) for b in plan}
     capacity = sum(left.values())
-    gap = 5 if DRY else C.SEND_WINDOW_MIN * 60 / max(min(len(rows), capacity), 1)
+    pause = (lambda: 1) if DRY else (lambda: random.uniform(*C.SEND_PAUSE)) # 2-6 s between emails (Yulia, 25 Dec)
     sent, fails = 0, {b: 0 for b in plan}
     for row_no, r in rows:
         open_boxes = [b for b in left if left[b] > 0 and fails[b] < 3]
@@ -359,7 +359,7 @@ def send():
                 _alert(f"ящик {box} не отправляет письма",
                        f"3 ошибки подряд при отправке из ящика {box} ({gmail.sender_email(box)}). Этот ящик остановлен на сегодня, письма остались в очереди.\n"
                        + traceback.format_exc()[-1500:])
-            time.sleep(gap); continue
+            time.sleep(pause()); continue
         fails[box] = 0
         left[box] -= 1
         sent += 1
@@ -370,8 +370,7 @@ def send():
             except Exception:
                 traceback.print_exc()
                 gmail.send_report("⚠️ Quiver agent: CRM не обновилась", f"Письмо {r[1]} отправлено, но строку в Creators записать не удалось:\n" + traceback.format_exc()[-1500:])
-        time.sleep(gap * random.uniform(0.6, 1.4))
-    followups()
+        time.sleep(pause())
     print(f"sent {sent}")
     return sent
 
@@ -380,37 +379,86 @@ FOLLOWUP = ('Hey {first}, just checking my last message didn\'t get buried. '
 
 
 def followups():
-    """One follow-up, 4 days after first email, only if no reply. Uses the queue tab."""
+    """One reminder per creator: first email sent >= C.FOLLOWUP_MIN_HOURS ago (exact time), nobody but us in the thread.
+    Every step is guarded: one failing reminder never stops the others and never stops the rest of the day.
+    Returns dict(sent, crm_fail, errors[list of str], eligible)."""
+    res = {"sent": 0, "crm_fail": 0, "errors": [], "eligible": 0}
     ws = crm.queue_ws()
     rows = ws.get_all_values()
-    due = (datetime.date.today() - datetime.timedelta(days=C.FOLLOWUP_AFTER_DAYS)).isoformat()
-    # <= due: if a day was missed, the follow-up still goes out (only once: status becomes "followed up")
-    todo = [(n + 1, r) for n, r in enumerate(rows)
-            if n and len(r) > 11 and r[9] == "sent" and r[11] and (r[10][:10] or r[0]) <= due]
-    answered = {}
-    for b in (1, 2):
-        if b == 2 and not gmail.box2_enabled():
+    now = datetime.datetime.utcnow()
+    limit = datetime.timedelta(hours=C.FOLLOWUP_MIN_HOURS)
+    todo = []
+    for n, r in enumerate(rows):
+        if not n or len(r) < 12 or r[9] != "sent" or not r[11]:
             continue
-        answered.update(gmail.replies([r[11] for _, r in todo if _box_of(r) == b], box=b))
-    sent_n = 0
-    for row_no, r in todo:
+        try:
+            age = now - datetime.datetime.strptime(r[10], "%Y-%m-%d %H:%M UTC")
+        except Exception:
+            continue
+        if age >= limit:
+            todo.append((age, n + 1, r))
+    todo.sort(key=lambda x: -x[0].total_seconds()) # oldest first
+    res["eligible"] = len(todo)
+    boxes = (1, 2) if gmail.box2_enabled() else (1,)
+    answered, box_ok = {}, {}
+    for b in boxes:
+        mine = [r[11] for _, _, r in todo if _box_of(r) == b]
+        if not mine:
+            box_ok[b] = True
+            continue
+        try: # if we cannot read a mailbox, we cannot know who replied -> no reminders from it today (never remind a creator who answered)
+            answered.update(gmail.replies(mine, box=b))
+            box_ok[b] = True
+        except Exception:
+            box_ok[b] = False
+            traceback.print_exc()
+            res["errors"].append(f"mailbox {b} ({gmail.sender_email(b)}): cannot read replies, its reminders skipped today: " + traceback.format_exc()[-300:])
+    fails = {b: 0 for b in boxes}
+    for age, row_no, r in todo:
         box = _box_of(r)
-        if r[11] in answered or (box == 2 and not gmail.box2_enabled()):
+        if box not in box_ok or not box_ok[box] or fails[box] >= 3:
             continue
-        if sent_n >= getattr(C, "FOLLOWUP_MAX_PER_RUN", 60):
+        if res["sent"] >= C.FOLLOWUP_MAX_PER_RUN:
             break
+        if r[11] in answered:
+            continue
+        try: # more than our first email in the thread = already reminded or someone wrote: skip (protects from double reminders)
+            st = gmail.thread_state(r[11], box=box)
+            if st["creator_replied"] or st["n"] > 1:
+                continue
+        except Exception:
+            traceback.print_exc(); fails[box] += 1
+            res["errors"].append(f"{r[1]}: thread check failed")
+            continue
         hi = re.match(r"Hi ([^,\n]+),", r[8] or "")
-        first = hi.group(1).strip() if hi else "there"   # same name as in the first email
+        first = hi.group(1).strip() if hi else "there"
         try: # same mailbox as the first email, same conversation
             gmail.send_followup(r[11], r[3], "Re: " + r[7], FOLLOWUP.format(first=first), draft_only=DRY, box=box)
         except Exception:
-            traceback.print_exc(); continue
-        ws.update(f"J{row_no}", [["followed up"]])
-        sent_n += 1
+            traceback.print_exc(); fails[box] += 1
+            res["errors"].append(f"{r[1]}: reminder not sent ({gmail.sender_email(box)})")
+            if fails[box] >= 3:
+                res["errors"].append(f"mailbox {box} ({gmail.sender_email(box)}) stopped for reminders after 3 errors in a row")
+            time.sleep(random.uniform(*C.FOLLOWUP_PAUSE)); continue
+        fails[box] = 0
+        res["sent"] += 1
+        marked = False
+        for _try in range(3): # the reminder is out: mark it, retry, so tomorrow it is not sent twice
+            try:
+                ws.update(f"J{row_no}", [["followed up"]]); marked = True; break
+            except Exception:
+                traceback.print_exc(); time.sleep(5)
+        if not marked:
+            res["crm_fail"] += 1
+            res["errors"].append(f"{r[1]}: reminder sent but queue status NOT updated (thread guard prevents a second reminder)")
         if not DRY:
-            crm.update_creator(r[1], reminder=str(datetime.date.today()), note="follow-up sent by agent")
-        time.sleep(random.uniform(20, 60))
-
+            try:
+                crm.update_creator(r[1], reminder=str(datetime.date.today()), note="reminder sent by agent")
+            except Exception:
+                traceback.print_exc(); res["crm_fail"] += 1
+                res["errors"].append(f"{r[1]}: reminder sent but Creators row NOT updated")
+        time.sleep(random.uniform(*C.FOLLOWUP_PAUSE))
+    return res
 
 CLASSIFY = """Classify this creator reply to our paid collab email (we asked her rate for one short video).
 Return ONLY JSON: {{"kind": K, "conf": 0.0-1.0, "agency_like": bool, "many_paid": bool}}
@@ -700,69 +748,113 @@ def pingnow():
     gmail.send_report(f"Quiver agent: пинги отправлены ({max(len(lines) - 1, 0)})", "\n".join(lines))
 
 
-@_guard
-def morning():
-    """09:00 Warsaw report (yesterday's sends + overnight US replies), then search today's creators."""
-    today = str(datetime.date.today())
-    fl = crm.get_flags()
-    if not str(fl.get("report", "")).startswith(today):
-        try:
-            report()
-            crm.set_flag("report", _stamp())
-        except Exception:
-            _alert("утренний отчёт не собрался", traceback.format_exc()[-3000:])
-    if fl.get("find") != today:
-        # search until 60 are queued (stops as soon as 60 found); hard stop 14:30 Warsaw
-        _top_up(max(_at(14, 30).timestamp(), time.time() + 45 * 60))
-        crm.set_flag("find", today)
-        have = _today_count()
-        if have < C.DAILY_SEND_LIMIT:
-            _alert(f"найдено только {have} креаторов на сегодня",
-                   f"В очереди на сегодня {have} из {C.DAILY_SEND_LIMIT}. Отправка в 15:00 уйдёт этим {have}.\n"
-                   f"Причины отсева: {crm.load_stats().get('reasons', {})}")
+def _queued_count():
+    """First emails ready and waiting in the queue (tomorrow's batch)."""
+    return sum(1 for r in crm.queue_ws().get_all_values()[1:] if len(r) > 9 and r[9] == "queued")
 
+def _crm_check(handles):
+    """How many of these handles are in the Creators tab. Used so that 'CRM updated' is only written when it is true."""
+    ws = crm._client().worksheet(crm.TAB)
+    have = {c.strip().lstrip("@").lower() for c in ws.col_values(1)}
+    return sum(1 for h in handles if h.strip().lstrip("@").lower() in have)
 
-@_guard
-def afternoon():
-    """15:00-16:00 Warsaw = 9-10 am New York: send today's first emails + follow-ups."""
-    if str(datetime.date.today()) in C_SKIP_DAYS:
-        print("no sending today (holiday)"); return
-    today = str(datetime.date.today())
-    if crm.get_flags().get("send") == today:
-        # a later run (e.g. GitHub backup) must still send rows left in the queue
-        if crm.queued_today():
-            print("send flag set but queue not empty -> sending leftovers"); send()
-        else:
-            print("already sent today")
+def _first_email_stats():
+    """First emails sent today (UTC date): total, per mailbox, handles. Read from the queue."""
+    today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    per, handles = {1: 0, 2: 0}, []
+    for r in crm.queue_ws().get_all_values()[1:]:
+        if len(r) > 10 and r[9] in ("sent", "draft", "followed up", "replied", "reply drafted", "yulia replied",
+                                    "declined", "closed", "agreed") and r[10][:10] == today:
+            per[_box_of(r)] += 1
+            handles.append(r[1])
+    return per, handles
+
+def _report_first_emails():
+    """Mail 1 to Yulia, right after the first emails: count + 'CRM updated' only if it is true."""
+    limit = C.DAILY_SEND_LIMIT
+    per, handles = _first_email_stats()
+    n = per[1] + per[2]
+    in_crm = _crm_check(handles) if handles else 0
+    left = _queued_count()
+    detail = (f"{gmail.sender_email(1)}: {per[1]}, {gmail.sender_email(2) if gmail.box2_enabled() else 'mailbox 2 (not configured)'}: {per[2]}")
+    if in_crm < n:
+        gmail.send_report(f"⚠️ {n} sent, CRM NOT updated",
+                          f"{n} Tiktok creators messages sent, but only {in_crm} are in the Creators tab.\n{detail}\nCheck the Creators tab.")
+    elif n < limit:
+        gmail.send_report(f"⚠️ Only {n} of {limit} Tiktok creators messages sent",
+                          f"{n} of {limit} sent. CRM updated ✅\n{detail}\nStill in the queue: {left}.\n"
+                          "Possible reasons: a mailbox stopped after errors, bounces, or the queue was short (see other alerts).")
+    else:
+        gmail.send_report(f"🚀 {n} Tiktok creators messages sent", f"{n} Tiktok creators messages sent. CRM updated ✅")
+    return n
+
+def _report_reminders(res):
+    """Mail 2 to Yulia, right after the reminders."""
+    n = res["sent"]
+    if res["errors"]:
+        gmail.send_report(f"⚠️ {n} Tiktok creators reminders sent, with errors",
+                          f"{n} reminders sent (eligible: {res['eligible']}). Problems:\n" + "\n".join("• " + e for e in res["errors"][:30]))
+    elif res["crm_fail"]:
+        gmail.send_report(f"⚠️ {n} reminders sent, CRM NOT fully updated", f"{n} reminders sent, CRM missed {res['crm_fail']}.")
+    elif n:
+        gmail.send_report(f"🔔 {n} Tiktok creators reminders sent",
+                          f"{n} Tiktok creators reminders sent (no reply after {C.FOLLOWUP_MIN_HOURS}h). CRM updated ✅")
+    else:
+        gmail.send_report("🔔 0 Tiktok creators reminders sent",
+                          f"0 reminders today: no one is past {C.FOLLOWUP_MIN_HOURS}h without a reply.")
+
+def _build_tomorrow():
+    """Search until the queue holds DAILY_SEND_LIMIT ready emails for tomorrow (+20 buffer, some fall out at the pre-send check).
+    Silent unless it falls short."""
+    need = C.DAILY_SEND_LIMIT - _queued_count()
+    print(f"tomorrow's queue needs {need} more", flush=True)
+    if need <= 0:
         return
-    have = _today_count()
+    tiktok.DEADLINE = time.time() + 3.5 * 3600
+    try:
+        find(need + 20)
+    except Exception:
+        traceback.print_exc()
+        _alert("поиск на завтра упал", traceback.format_exc()[-1500:])
+    have = _queued_count()
     if have < C.DAILY_SEND_LIMIT:
-        # morning search failed or fell short: search longer if far below the target
-        _top_up(time.time() + (60 if have < 30 else 20) * 60)
-    start = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
-    sent = send()
-    crm.set_flag("send", today)
-    rows = crm.queue_ws().get_all_values()[1:]
-    # only what this run sent (not an earlier catch-up send on the same UTC day)
-    names = [f"- {r[1]}, {r[4]} подп., медиана {r[5]}" for r in rows
-             if len(r) > 10 and r[9] in ("sent", "draft") and r[10] >= start]
-    ping_lines = []
-    fl = crm.get_flags()
-    if str(fl.get("ping_live")) == "1" and fl.get("ping") != today:
-        try:
-            ping_lines = pinger.run(True)
-            crm.set_flag("ping", today)
-        except Exception:
-            _alert("пинги не отправились", traceback.format_exc()[-3000:])
-    n_pings = max(len(ping_lines) - 1, 0)
-    names = [n.split(",")[0] for n in names]
-    body = f"📤 Отправлено первых писем: {len(names)}\n" + "\n".join(names)
-    if len(names) < C.DAILY_SEND_LIMIT:
-        _alert(f"отправлено {len(names)} из {C.DAILY_SEND_LIMIT}",
-               f"Сегодня первых писем: {len(names)} из {C.DAILY_SEND_LIMIT}.\nПричины отсева при поиске: {crm.load_stats().get('reasons', {})}")
-    body += f"\n\n🔔 Пингов отправлено: {n_pings}\n" + "\n".join(ping_lines[1:] if n_pings else [])
-    gmail.send_report(f"Quiver agent: отправлено {len(names)} писем, пингов {n_pings}", body)
+        gmail.send_report(f"⚠️ Tomorrow: only {have} of {C.DAILY_SEND_LIMIT} ready",
+                          f"The queue for tomorrow holds {have} of {C.DAILY_SEND_LIMIT}. Tomorrow's send will be smaller.\n"
+                          f"Rejected reasons: {crm.load_stats().get('reasons', {})}\n"
+                          f"TikTok API requests used: {tiktok.CALLS}")
 
+@_guard
+def daily():
+    """The one daily run, 15:00 Warsaw: 1) first emails  2) mail to Yulia  3) reminders (48h, no reply)  4) mail to Yulia
+    5) search for tomorrow. Each stage is isolated: a failure in one never blocks the next."""
+    if str(datetime.date.today()) in C_SKIP_DAYS or paused():
+        print("not sending today (pause)"); return
+    try:
+        send()
+    except BaseException as e:
+        traceback.print_exc()
+        _alert("отправка первых писем упала", traceback.format_exc()[-2500:])
+        if not isinstance(e, Exception):
+            raise
+    try:
+        _report_first_emails()
+    except Exception:
+        traceback.print_exc(); _alert("не удалось отправить итог по первым письмам", traceback.format_exc()[-1500:])
+    try:
+        res = followups()
+    except Exception:
+        traceback.print_exc()
+        res = {"sent": 0, "crm_fail": 0, "eligible": 0, "errors": ["reminders crashed: " + traceback.format_exc()[-500:]]}
+    try:
+        _report_reminders(res)
+    except Exception:
+        traceback.print_exc()
+    _build_tomorrow()
+
+afternoon = daily            # cron-job.org 15:00 job still calls step "afternoon"
+
+def morning():
+    print("morning step is switched off (one daily run at 15:00, see daily)", flush=True)
 
 def boxtest():
     """End-to-end check of both mailboxes: each one writes a test email to the other, then we read it back.
@@ -855,44 +947,22 @@ def backlog():
     print("\n".join(lines)[:3000], flush=True)
 
 
-def report_step():
-    """Standalone report (cron 08:00 and 17:00 Warsaw). Sets the flag so the morning backup does not send a second one."""
-    report()
-    crm.set_flag("report", _stamp())
-
-
 def watchdog():
-    """Alerts Yulia if a scheduled report / send did not happen. Reports are re-run here; a missing send is only reported
-    (a second sender could double-send while the first one is still verifying creators)."""
+    """Independent check (separate GitHub schedule): if the run did not send C.DAILY_SEND_LIMIT first emails, mail an alarm.
+    Alert only, never sends emails itself (a second sender could double-send)."""
     now = _warsaw_now()
-    today = str(now.date())
-    fl = crm.get_flags()
-    problems = []
-    last = str(fl.get("report", ""))
-    for hh in (8,):  # only the 08:00 replies report (decided 23 Dec)
-        due = now.replace(hour=hh, minute=0, second=0, microsecond=0)
-        if now >= due + datetime.timedelta(minutes=20):
-            try:
-                ok = datetime.datetime.strptime(last[:16], "%Y-%m-%d %H:%M").replace(tzinfo=now.tzinfo) >= due
-            except Exception:
-                ok = False
-            if not ok:
-                problems.append(f"отчёт {hh:02d}:00 не пришёл вовремя")
-                try:
-                    report()
-                    crm.set_flag("report", _stamp())
-                    problems[-1] += " → собрала и отправила его сейчас"
-                except Exception:
-                    problems[-1] += " → повторный запуск тоже упал:\n" + traceback.format_exc()[-1500:]
-    if now >= now.replace(hour=16, minute=20, second=0, microsecond=0):
-        left = [r for r in crm.queue_ws().get_all_values()[1:] if len(r) > 9 and r[9] == "queued"]
-        if left:
-            problems.append(f"отправка в 15:00 не завершилась: в очереди осталось {len(left)} писем")
-    if problems:
-        _alert("не сработало по расписанию", "\n".join("• " + p for p in problems) +
-               "\n\nКлод уже видит этот сбой и чинит его.")
-    print("watchdog:", problems or "all fine", flush=True)
-
+    if os.environ.get("SCHED"): # scheduled run: only inside the window (cron fires twice a day to follow summer/winter time)
+        if not (now.replace(hour=15, minute=45) <= now <= now.replace(hour=16, minute=15)):
+            print("watchdog: outside the window, skipped", now); return
+    per, _ = _first_email_stats()
+    n = per[1] + per[2]
+    left = _queued_count()
+    if n >= C.DAILY_SEND_LIMIT:
+        print("watchdog: all fine", n); return
+    _alert(f"only {n} of {C.DAILY_SEND_LIMIT} first emails sent (check {now:%H:%M})",
+           f"{n} of {C.DAILY_SEND_LIMIT} first emails sent today; {left} still in the queue.\n"
+           f"{gmail.sender_email(1)}: {per[1]}, mailbox 2: {per[2]}.\n"
+           "The 15:00 run may not have started, may have crashed or may still be sending. Claude is checking it.")
 
 def _term(*a):
     raise SystemExit("terminated")
@@ -900,4 +970,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "report": _guard(report_step), "watchdog": _guard(watchdog), "pingdry": _guard(pingdry), "ping": _guard(pingnow), "diag": diag, "morning": morning, "afternoon": afternoon, "boxtest": boxtest, "backlog": backlog}[sys.argv[1]]()
+    {"find": _guard(find), "send": _guard(send), "daily": daily, "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
