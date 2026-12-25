@@ -1,8 +1,7 @@
 name: autofix
 on:
-  workflow_run:
-    workflows: [quiver-agent]
-    types: [completed]
+  # automatic trigger on quiver-agent failure removed 26 Dec (Yulia: no other agents); run manually if needed
+  workflow_dispatch:
 permissions:
   contents: write
   actions: write
@@ -11,7 +10,6 @@ concurrency:
   cancel-in-progress: false
 jobs:
   fix:
-    if: github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
