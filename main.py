@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS') or 10)
 import config as C, tiktok, filters, crm, writer, gmail, pinger, card
 
-C_SKIP_DAYS = {"2026-12-25"}   # Christmas: no sending
+C_SKIP_DAYS = set()   # no skip days: Yulia asked to send on 25 Dec
 
 
 def _txt(m):
