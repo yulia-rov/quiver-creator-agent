@@ -292,8 +292,8 @@ def paused():
     return False
 
 
-def _sent_last_24h():
-    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+def _sent_last_24h(hours=72):
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
     n = 0
     for r in crm.queue_ws().get_all_values()[1:]:
         try:
@@ -346,9 +346,9 @@ def send():
         box = max(open_boxes, key=lambda b: (left[b], -b)) # alternate: the box with more room goes next
         if sent and sent % 10 == 0:
             total = _sent_last_24h()
-            if total >= 20 and (gmail.bounces_since(24) + _bounced_24h_rows()) / total > C.BOUNCE_STOP_RATE:
+            if total >= 20 and (gmail.bounces_since(72) + _bounced_24h_rows()) / total > C.BOUNCE_STOP_RATE:
                 _alert("остановка: много недоставленных писем",
-                       f"За сутки отправлено {total}, вернулось больше {int(C.BOUNCE_STOP_RATE*100)}%. Отправка остановлена, остальные остались в очереди.")
+                       f"За 3 суток отправлено {total}, вернулось больше {int(C.BOUNCE_STOP_RATE*100)}%. Отправка остановлена, остальные остались в очереди.")
                 print("bounce rate too high, stopping"); break
         try:
             tid = gmail.send(r[3].strip().lstrip("._%+-"), r[7], r[8], draft_only=DRY, box=box)
@@ -851,8 +851,8 @@ def daily():
         traceback.print_exc()
     _build_tomorrow()
 
-def _bounced_24h_rows():
-    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+def _bounced_24h_rows(hours=72):
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
     n = 0
     for r in crm.queue_ws().get_all_values()[1:]:
         try:
