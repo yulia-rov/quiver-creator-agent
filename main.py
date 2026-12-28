@@ -570,6 +570,243 @@ def _first(r):
         return "there"
     return n.capitalize() if (n.islower() or n.isupper()) else n
 
+
+def _act_on_reply(r, n, tid, full, info, ws):
+    """One creator reply -> action. Variant B: only declines/agency are sent by the agent (and only if AUTO_REPLY=1);
+    prices, yes, questions and anything unclear are drafts for Yulia. Returns (action, note)."""
+    k, conf, box = info["kind"], info["conf"], _box_of(r)
+    handle, to, subj = r[1], r[3], r[7]
+    auto_ok = C.AUTO_REPLY and not DRY and conf >= 0.85
+    flags = [x for x, v in (("похоже на агентство", info["agency_like"]),
+                            ("много платных коллабораций → дороже", info["many_paid"])) if v]
+    if k in ("NO", "AGENCY"):
+        body = (THANKS_NO if k == "NO" else DECLINE_AGENCY).format(first=_first(r))
+        status = "Declined"
+        if auto_ok:
+            gmail.send_followup(tid, to, "Re: " + subj if not subj.startswith("Re:") else subj, body, box=box)
+            ws.update(f"J{n}", [["declined"]])
+            crm.update_creator(handle, status=status, note=f"{datetime.date.today()}: {k}, agent sent a polite decline")
+            return "auto", f"{k}: отправлен вежливый отказ"
+        gmail.draft_reply(tid, to, subj, body, box=box)
+        ws.update(f"J{n}", [["reply drafted"]])
+        crm.update_creator(handle, note=f"{datetime.date.today()}: {k} (draft decline waiting)")
+        return "wait", f"{k}: черновик отказа (отправьте или удалите)" + (", " + ", ".join(flags) if flags else "") + "\n    ✉️ Черновик:\n" + _indent(body)
+    try:
+        card_txt = card.build(handle, full, r[4], r[5], k)
+    except Exception:
+        card_txt = ''
+    body = writer.reply_draft(handle, r[5], r[4], full)
+    gmail.draft_reply(tid, to, subj, body, box=box)
+    ws.update(f"J{n}", [["reply drafted"]])
+    if k == "YES" and conf >= 0.8:
+        crm.update_creator(handle, status="Agreed", note=f"{datetime.date.today()}: agreed (agent), draft waiting")
+        ws.update(f"J{n}", [["agreed"]])
+        try:
+            crm.highlight_creator(handle)
+        except Exception:
+            traceback.print_exc()
+        try:
+            gmail.send_report(f"✅ Согласилась: {handle}",
+                              f"{handle} ({to}) согласилась.\nЕё письмо:\n{full[:600]}\n\n"
+                              "Черновик ответа лежит в Gmail → Черновики. Строка в CRM помечена Agreed и подсвечена зелёным.")
+        except Exception:
+            traceback.print_exc()
+        return "agreed", "согласие, черновик ответа готов\n    " + card_txt + "\n    ✉️ Черновик:\n" + _indent(body)
+    label = {"PRICE": "назвала цену", "INTEREST": "интерес, цены нет", "QUESTION": "вопрос", "YES": "возможное согласие, проверьте",
+             "OTHER": "неясно / автоответ"}.get(k, k)
+    return "wait", f"{label}; черновик готов" + (", " + ", ".join(flags) if flags else "") + "\n    " + card_txt + "\n    ✉️ Черновик:\n" + _indent(body)
+
+
+def report():
+    changes = sync()
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()[1:]
+    today = str(datetime.date.today())
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=24)
+    def _recent(r):
+        try:
+            return datetime.datetime.strptime(r[10], "%Y-%m-%d %H:%M UTC") >= since
+        except Exception:
+            return False
+    sent_today = [r for r in rows if len(r) > 10 and r[9] not in ("queued", "error") and _recent(r)]
+    rows = [r + [""] * (13 - len(r)) for r in rows]
+    threads = [r[11] for r in rows if r[11]]
+    answered = {}
+    for b in (1, 2):
+        if b == 2 and not gmail.box2_enabled():
+            continue
+        try:
+            answered.update(gmail.replies([r[11] for r in rows if r[11] and _box_of(r) == b], box=b))
+        except Exception:
+            traceback.print_exc()
+            _alert(f"не удалось прочитать ответы в ящике {b}", traceback.format_exc()[-1500:])
+    st = crm.load_stats()
+    by_tid = {r[11]: r for r in rows if r[11]}
+    lines = []
+    agreed, auto_sent, waiting = [], [], []
+    for t, snip in answered.items():
+        r = by_tid.get(t)
+        if not r or r[9] != "replied":   # only new, not yet handled replies
+            continue
+        lines.append(f"{r[1]} ({r[3]}): {snip[:160]}")
+        try:
+            n = next(i for i, x in enumerate(rows) if x is r) + 2
+            full = gmail.last_reply_text(t, box=_box_of(r))
+            act, note = _act_on_reply(r, n, t, full, classify(full), ws)
+            {"agreed": agreed, "auto": auto_sent}.get(act, waiting).append(f"{r[1]}: {note}")
+        except Exception:
+            traceback.print_exc()
+            waiting.append(f"{r[1]}: ошибка обработки, прочитайте письмо сами")
+    cnt = {}
+    for r in rows:
+        cnt[r[9]] = cnt.get(r[9], 0) + 1
+    funnel = [("Отправлено (всего в очереди)", sum(v for k, v in cnt.items() if k not in ("queued", "error", "removed"))),
+              ("Ответили (в работе)", cnt.get("replied", 0) + cnt.get("reply drafted", 0) + cnt.get("yulia replied", 0)),
+              ("Согласились", cnt.get("agreed", 0)), ("Отказали", cnt.get("declined", 0)),
+              ("Закрыты без ответа", cnt.get("closed", 0))]
+    total = len(agreed) + len(waiting) + len(auto_sent)
+    out = [f"💬 Quiver agent · ответы креаторов · {today}", "", f"Новых ответов: {total}", ""]
+    if not total:
+        out += ["Новых ответов нет."]
+    out += ([f"✅ СОГЛАСИЛИСЬ ({len(agreed)})"] + [f"\n👉 {x}" for x in agreed] + [""]) if agreed else []
+    out += ([f"⏳ ЖДУТ ВАШЕГО РЕШЕНИЯ ({len(waiting)})"] + [f"\n👉 {x}" for x in waiting] + [""]) if waiting else []
+    out += ([f"🤖 АГЕНТ САМ ОТВЕТИЛ ({len(auto_sent)})"] + [f"   • {x}" for x in auto_sent] + [""]) if auto_sent else []
+    if total:
+        out += ["✍️ Черновики лежат также в Gmail → Черновики (ящик 1: " + C.SENDER_EMAIL + ", ящик 2: " + (gmail.box2_email() or "не подключён") + "). Отправляете вы."]
+    gmail.send_report(f"Quiver agent: новых ответов {total}" + (f", согласились {len(agreed)}" if agreed else ""), "\n".join(out))
+
+
+DIAG = ["jenijazminn", "lifewithleahnyc", "groovyrockinchick", "farahalexandrak", "brookesand", "elizabethvolo"]
+
+
+def diag():
+    import traceback
+    for h in DIAG:
+        print(f"\n===== @{h}", flush=True)
+        try:
+            p = tiktok.profile(h)
+            print(f"followers={p['followers']} region={p['region']!r} lang={p['language']!r} email={'yes' if p['email'] else 'no'} bio_len={len(p['bio'])}", flush=True)
+            print("precheck:", filters.precheck(p), flush=True)
+            vids = tiktok.recent_videos(p["uid"])
+            print(f"videos={len(vids)} pinned={sum(v['pinned'] for v in vids)} ages={[round(v['age_days']) for v in vids[:40]]}", flush=True)
+            print(f"views={[v['views'] for v in vids[:12]]}", flush=True)
+            med = tiktok.median_views(vids)
+            print("median:", med, flush=True)
+            print("full_check:", filters.full_check(p, med, vids), flush=True)
+            print("age_check:", writer.age_check(p, vids), flush=True)
+        except Exception:
+            traceback.print_exc()
+
+
+
+def _warsaw_now():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo(C.TIMEZONE))
+
+
+def _stamp():
+    return _warsaw_now().strftime("%Y-%m-%d %H:%M")
+
+
+def _at(hour, minute=0):
+    return _warsaw_now().replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def _sleep_until(t):
+    wait = (t - _warsaw_now()).total_seconds()
+    if wait > 0:
+        print(f"waiting {int(wait/60)} min until {t:%H:%M} Warsaw", flush=True)
+        time.sleep(wait)
+
+
+def _today_count():
+    """Today's sent/queued + leftovers from earlier days still waiting (so one day never exceeds the limit)."""
+    today = str(datetime.date.today())
+    rows = crm.queue_ws().get_all_values()[1:]
+    return sum(1 for r in rows if len(r) > 9 and ((r[0] == today and r[9] in ("queued", "sent", "draft"))
+                                                    or (r[0] < today and r[9] == "queued")))
+
+
+def _top_up(deadline):
+    tiktok.DEADLINE = deadline
+    need = C.DAILY_SEND_LIMIT - _today_count()
+    print(f"queue for today needs {need} more", flush=True)
+    if need > 0:
+        try:
+            find(need)
+        except Exception:
+            traceback.print_exc()
+
+
+def _alert(subject, body):
+    try:
+        gmail.send_report("⚠️ Quiver agent: " + subject, body)
+    except Exception:
+        traceback.print_exc()
+
+
+def _guard(fn):
+    def run():
+        try:
+            fn()
+        except Exception:
+            _alert(f"ошибка в шаге {fn.__name__}", traceback.format_exc()[-3000:])
+            raise
+    run.__name__ = fn.__name__
+    return run
+
+
+def pingdry():
+    pinger.run(False)
+
+
+def pingnow():
+    lines = pinger.run(True)
+    crm.set_flag("ping", str(datetime.date.today()))
+    gmail.send_report(f"Quiver agent: пинги отправлены ({max(len(lines) - 1, 0)})", "\n".join(lines))
+
+
+def _queued_count():
+    """First emails ready and waiting in the queue (tomorrow's batch)."""
+    return sum(1 for r in crm.queue_ws().get_all_values()[1:] if len(r) > 9 and r[9] == "queued")
+
+
+def keep_full():
+    """Non-stop search (Yulia, 28 Dec): keep the queue at QUEUE_TARGET ready emails so the 15:00 send always has 140.
+    Started every few hours by cron-job.org; exits at once when the queue is full. Paces itself to the RapidAPI plan."""
+    target = getattr(C, "QUEUE_TARGET", C.DAILY_SEND_LIMIT + 30)
+    need = target - _queued_count()
+    print(f"keepfull: queue has {_queued_count()} of {target}, needs {need}", flush=True)
+    if need <= 0:
+        print("queue is full, nothing to search"); return
+    # probe: one cheap call tells us how many requests the RapidAPI plan has left (response header)
+    try:
+        tiktok.search_users("pelvic floor", offset=0)
+    except Exception as e:
+        print("probe failed:", str(e)[:150], flush=True)
+    global MAX_CALLS
+    rem = tiktok.REMAINING
+    if rem is not None:
+        today = datetime.date.today()
+        end = datetime.date(today.year, today.month, 17)
+        if end <= today:
+            end = datetime.date(today.year + (today.month == 12), today.month % 12 + 1, 17)
+        days = max(1, (end - today).days)
+        per_day = max(0, rem - C.API_RESERVE) / days
+        per_run = int(per_day / getattr(C, "KEEPFULL_RUNS_PER_DAY", 4))
+        print(f"plan has {rem} requests left, {days} days to renewal -> {int(per_day)}/day, {per_run} for this run", flush=True)
+        if per_run < 500:
+            print("not enough plan requests left for a run"); return
+        MAX_CALLS = min(MAX_CALLS, per_run)
+    tiktok.DEADLINE = time.time() + 5 * 3600
+    find(need)
+
+def _crm_check(handles):
+    """How many of these handles are in the Creators tab. Used so that 'CRM updated' is only written when it is true."""
+    ws = crm._client().worksheet(crm.TAB)
+    have = {c.strip().lstrip("@").lower() for c in ws.col_values(1)}
+    return sum(1 for h in handles if h.strip().lstrip("@").lower() in have)
+
 def _first_email_stats():
     """First emails sent today (UTC date): total, per mailbox, handles. Read from the queue."""
     today = datetime.datetime.utcnow().strftime("%Y-%m-%d")
@@ -874,9 +1111,8 @@ def first_reply_drafts(dry=False):
 def first_reply_drafts_dry():
     first_reply_drafts(dry=True)
 
-
 def fix_greetings():
-    """One-off / repeatable: correct the 'Hi NAME,' line in our screenshot drafts (ALL CAPS names, emoji, 'I'm', handles)."""
+    """Repeatable: correct the 'Hi NAME,' line in our screenshot drafts (ALL CAPS names, emoji, 'I'm', handles)."""
     ws = crm.queue_ws()
     rows = ws.get_all_values()
     cutoff = str(datetime.date.today() - datetime.timedelta(days=30))
