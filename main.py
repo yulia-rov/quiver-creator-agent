@@ -5,7 +5,7 @@
 Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
 import os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
-THREADS = int(os.environ.get('THREADS') or 10)
+THREADS = int(os.environ.get('THREADS') or 16)
 import config as C, tiktok, filters, crm, writer, gmail, pinger, card
 
 C_SKIP_DAYS = set()   # no skip days: Yulia asked to send on 25 Dec
@@ -16,7 +16,7 @@ def _txt(m):
 
 
 DRY = os.environ.get("DRY_RUN") == "1"
-MAX_CALLS = int(os.environ.get("MAX_API_CALLS", "40000"))   # safety cap per night
+MAX_CALLS = int(os.environ.get("MAX_API_CALLS", "45000"))   # safety cap per night
 STATS = "stats.json"
 
 
@@ -155,12 +155,17 @@ def find(target=None):
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break
             print(f"search '{q}': found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
-            try:
-                users, _, _ = tiktok.search_users(q)
-            except RuntimeError:
-                raise
-            except Exception as e:
-                print("  search error", e, flush=True); continue
+            users = []
+            for _pg in range(getattr(C, "USER_QUERY_PAGES", 1)):
+                try:
+                    _u, _more, _cur = tiktok.search_users(q, offset=_pg * 20)
+                except RuntimeError:
+                    raise
+                except Exception as e:
+                    print("  search error", e, flush=True); break
+                users += _u
+                if not _more or not _u:
+                    break
             fresh = []
             for p in users:
                 h = p["handle"]
@@ -810,7 +815,7 @@ def _build_tomorrow():
     print(f"tomorrow's queue needs {need} more", flush=True)
     if need <= 0:
         return
-    tiktok.DEADLINE = time.time() + 3.5 * 3600
+    tiktok.DEADLINE = time.time() + 4.5 * 3600
     try:
         find(need + 20)
     except Exception:

@@ -242,3 +242,13 @@ VIDEO_QUERIES += [
     "divorce journey", "empty nest", "just turned 40", "newlywed", "trying to conceive",
 ]
 VIDEO_QUERIES = list(dict.fromkeys(VIDEO_QUERIES))
+
+
+# --- 28 Dec: queries that target bios with a contact email (account search returns the bio, so no extra request) ---
+_NICHES = ["postpartum", "pelvic floor", "menopause", "perimenopause", "mom of 2", "mom of 3", "new mom",
+           "pilates", "women over 40", "fit mom", "wellness", "diastasis recti", "c section mom", "midlife women"]
+_EMAIL_WORDS = ["collab", "business inquiries", "email me", "for collabs", "partnerships", "inquiries"]
+EMAIL_USER_QUERIES = [f"{n} {w}" for n in _NICHES for w in _EMAIL_WORDS]
+USER_QUERIES = list(dict.fromkeys(EMAIL_USER_QUERIES + USER_QUERIES))   # email queries first
+USER_QUERY_PAGES = 4        # pages per account query (20 accounts per page)
+API_RESERVE = 20_000        # stop searching when the RapidAPI plan has fewer requests left than this

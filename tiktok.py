@@ -17,6 +17,7 @@ P_SEARCH_POSTS = os.environ.get("TOKAPI_P_SEARCH_POSTS", "/v1/search/post")  # ?
 EMAIL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")  # must start with a letter/digit (no stray "-" from the bio)
 CALLS = 0
 DEADLINE = 0  # unix time; find stops after it
+REMAINING = None  # requests left in the RapidAPI plan (from response headers)
 import threading
 _LOCK = threading.Lock()
 
@@ -25,6 +26,8 @@ def _get(path, **params):
     global CALLS
     if DEADLINE and time.time() > DEADLINE:
         raise RuntimeError("search deadline reached - sending what was found")
+    if REMAINING is not None and REMAINING < getattr(C, "API_RESERVE", 0):
+        raise RuntimeError(f"RapidAPI plan nearly used up ({REMAINING} requests left) - stopping search")
     for attempt in range(3):
         with _LOCK:
             CALLS += 1
@@ -33,6 +36,13 @@ def _get(path, **params):
             r = requests.get(f"https://{HOST}{path}", headers=H, params=params, timeout=20)
         except requests.RequestException as e:
             print(f"  API {path} error {e.__class__.__name__}", flush=True); continue
+        try:
+            global REMAINING
+            _rem = r.headers.get("x-ratelimit-requests-remaining")
+            if _rem is not None:
+                REMAINING = int(_rem)
+        except Exception:
+            pass
         print(f"  API {path.split('/')[2]} {r.status_code} {time.time()-t0:.1f}s calls={CALLS}", flush=True)
         if r.status_code == 429:
             _t = r.text.lower()
