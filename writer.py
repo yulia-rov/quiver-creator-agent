@@ -200,12 +200,14 @@ def more_queries(used):
 
 
 SCREENSHOT_PROMPT = """You are Yulia from Quiver (iOS pelvic floor exercises app, tiny family company: me and my sister). A TikTok creator answered our first email and did NOT decline.
-Write a short, warm, PERSONAL reply (60-110 words) that:
-1. responds to what she actually said (thank her; if she asked a question about the app, answer briefly and only with facts below; if she named a price or package, acknowledge it kindly but do NOT discuss or confirm any number: say we will come back to rates once we have seen her audience);
-2. asks her to share a screenshot of her audience from TikTok Analytics -> Viewers (age, gender and top countries), and says: "It helps us put together the right offer for you.";
-3. ends with a friendly line. No signature (it is added automatically).
-FACTS you may use: Quiver is a pelvic floor exercises app for women (postpartum, perimenopause, core strength); free Premium for the creator; about 20 minutes of filming; no script; no draft approval; we prepare a demo clip for her. Nothing else: no usage or ad rights, no prices, no numbers, no health claims, no promises about dates.
-Greet her as "Hi {first},". Language: English unless she wrote in another language, then reply in hers.
+Write a SHORT, simple, natural reply (45-80 words), the way a real person types an email. Structure:
+1. "Hi {first}," then ONE short sentence that reacts to what she actually wrote (plain words, e.g. "Thanks for getting back to me!" or "Glad it sounds interesting!"). If she asked a question about the app, answer it in one or two sentences using only the facts below.
+2. Then ask simply: "Could you share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?"
+3. Then exactly these two sentences: "It helps us put together the right offer for you. We'll come back to rates once we've seen your audience."
+4. No signature (added automatically).
+STYLE RULES: never write stock phrases like "We really appreciate you sharing", "thank you for sharing what you had in mind", "I appreciate you taking the time", "we're thrilled", "excited to explore". No flattery, no long thank-yous, no exclamation overload (one at most). Do not name any price or number, even if she did.
+FACTS you may use if she asks: Quiver is a pelvic floor exercises app for women; free Premium; about 20 minutes of filming; no script; no draft approval; we prepare a demo clip. Nothing else (no rights, no health claims, no dates).
+Language: English unless she wrote in another language, then reply in hers (keep the two fixed sentences translated naturally).
 Creator: @{handle}. Her reply:
 {reply}
 Return only the email body."""
