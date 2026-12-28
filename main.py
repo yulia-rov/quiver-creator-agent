@@ -476,10 +476,10 @@ K is one of:
 YES = clearly agrees to OUR terms or to the price we named (not just "interested")
 PRICE = names a rate, package or asks our budget
 INTEREST = interested / asks for details but names no price
-NO = declines politely or says not interested / can't
+NO = declines politely or says not interested / can't, INCLUDING soft declines: "not the right/perfect time", "not a good time", "maybe later", "I'm busy right now", "not taking collabs"
 AGENCY = manager/agency/talent team answers, or sends a UGC rate card / media kit
 QUESTION = asks something specific about the app, terms or us
-OTHER = auto-reply, out of office, unclear, only an attachment or image
+OTHER = auto-reply, out of office, unclear, only an attachment or image, OR she says she works ONLY with paid brand partnerships / asks whether we have a budget (Yulia decides these by hand)
 agency_like = email/signature looks like an agency; many_paid = she says she does many paid partnerships.
 Reply: {t}"""
 
@@ -1001,12 +1001,35 @@ def declines(dry=False):
     cutoff = str(datetime.date.today() - datetime.timedelta(days=21))
     out = []
     boxes = (1, 2) if gmail.box2_enabled() else (1,)
+    items, seen_h = [], set()
     for n, r in enumerate(rows):
         if not n or len(r) < 12 or r[9] not in ("sent", "followed up") or not r[11].strip() or r[0] < cutoff:
             continue
-        box = _box_of(r)
-        if box not in boxes:
+        if _box_of(r) not in boxes:
             continue
+        seen_h.add(r[1].lstrip("@").lower())
+        items.append((n, r))
+    # older creators written to by hand before the agent (only in the Creators tab): find their thread by e-mail
+    try:
+        cws = crm._client().worksheet(crm.TAB)
+        cutoff_old = str(datetime.date.today() - datetime.timedelta(days=35))
+        for cn, cr in enumerate(cws.get_all_values()):
+            if cn < 3 or len(cr) < 11 or not cr[0].startswith("@") or cr[9] not in ("Sent", "In talk"):
+                continue
+            if cr[0].lstrip("@").lower() in seen_h or not cr[7].strip() or cr[10] < cutoff_old:
+                continue
+            box = 2 if "ravavaya" in cr[8] else 1
+            if box not in boxes:
+                continue
+            tid = gmail.find_sent_thread(cr[7].strip(), f"Collab {cr[0]} x Quiver", box=box)
+            if tid:
+                # fake queue row: [date, handle, name, email, .., .., .., subject, .., status, .., thread, box]
+                fr = [cr[10], cr[0], "", cr[7].strip(), "", "", "", f"Collab {cr[0]} x Quiver", "", "sent", "", tid, str(box)]
+                items.append((None, fr))
+    except Exception:
+        traceback.print_exc()
+    for n, r in items:
+        box = _box_of(r)
         tid, handle = r[11].strip(), r[1]
         try:
             st = gmail.thread_state(tid, box=box)
@@ -1035,7 +1058,8 @@ def declines(dry=False):
                     crm.do_not_contact(handle, r[3], "asked to stop")
                 except Exception:
                     traceback.print_exc()
-            ws.update(f"J{n + 1}", [["declined"]])
+            if n is not None:
+                ws.update(f"J{n + 1}", [["declined"]])
             try:
                 gmail.archive_thread(tid, box=box)
             except Exception:
