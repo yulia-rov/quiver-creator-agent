@@ -212,6 +212,13 @@ Return only the email body."""
 
 
 def screenshot_reply(handle, first, reply):
-    msg = client.messages.create(model=MODEL, max_tokens=1500, messages=[{"role": "user",
-          "content": SCREENSHOT_PROMPT.format(handle=handle, first=first, reply=reply[:2500])}])
-    return _txt(msg).strip()
+    for _try in range(3):   # the model sometimes returns an empty answer: ask again
+        msg = client.messages.create(model=MODEL, max_tokens=1500, messages=[{"role": "user",
+              "content": SCREENSHOT_PROMPT.format(handle=handle, first=first, reply=reply[:2500])}])
+        try:
+            t = _txt(msg).strip()
+            if t:
+                return t
+        except StopIteration:
+            pass
+    raise RuntimeError("empty draft from the model")
