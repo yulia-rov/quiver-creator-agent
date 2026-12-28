@@ -560,7 +560,8 @@ def _indent(t):
 
 def _first(r):
     n = (r[2] or r[1]).lstrip("@").split()[0] if (r[2] or r[1]) else "there"
-    return n.capitalize() if n.islower() else n
+    n = re.sub(r"[^\w'\-]", "", n) or "there"   # drop emoji / punctuation glued to the name
+    return n.capitalize() if (n.islower() or n.isupper()) else n
 
 
 def _act_on_reply(r, n, tid, full, info, ws):
