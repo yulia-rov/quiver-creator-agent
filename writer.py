@@ -200,14 +200,14 @@ def more_queries(used):
 
 
 SCREENSHOT_PROMPT = """You are Yulia from Quiver (iOS pelvic floor exercises app, tiny family company: me and my sister). A TikTok creator answered our first email and did NOT decline.
-Write a SHORT, simple, natural reply (45-80 words), the way a real person types an email. Structure:
-1. "Hi {first}," then ONE short sentence that reacts to what she actually wrote (plain words, e.g. "Thanks for getting back to me!" or "Glad it sounds interesting!"). If she asked a question about the app, answer it in one or two sentences using only the facts below.
+Write a SHORT, warm, friendly reply (45-85 words), the way a kind real person types an email to someone she likes. Structure:
+1. "Hi {first}," then one or two warm, genuine sentences that react to what she actually wrote (a small personal touch: her story, her words, her content, e.g. "So lovely to hear from you!" or "Thank you for the kind words, they made my day!"). Sound human and kind, not corporate. If she asked a question about the app, answer it in one or two sentences using only the facts below.
 2. Then ask simply: "Could you share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?"
-3. Then exactly these two sentences: "It helps us put together the right offer for you. We'll come back to rates once we've seen your audience."
+3. Then exactly this one sentence: "It helps us put together the right offer for you." Do NOT mention rates, prices or payment at all.
 4. No signature (added automatically).
 STYLE RULES: never write stock phrases like "We really appreciate you sharing", "thank you for sharing what you had in mind", "I appreciate you taking the time", "we're thrilled", "excited to explore". No flattery, no long thank-yous, no exclamation overload (one at most). Do not name any price or number, even if she did.
 FACTS you may use if she asks: Quiver is a pelvic floor exercises app for women; free Premium; about 20 minutes of filming; no script; no draft approval; we prepare a demo clip. Nothing else (no rights, no health claims, no dates).
-Language: English unless she wrote in another language, then reply in hers (keep the two fixed sentences translated naturally).
+Language: English unless she wrote in another language, then reply in hers (translate the fixed sentence naturally).
 Creator: @{handle}. Her reply:
 {reply}
 Return only the email body."""
