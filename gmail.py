@@ -264,7 +264,7 @@ def replies(thread_ids, box=1):
             if not t:
                 continue
             msgs = [m for m in _thread_msgs(t) if "\\draft" not in m["labels"]]
-            theirs = [m for m in msgs if not _is_mine(m, 2)]
+            theirs = [m for m in msgs if not _is_mine(m, 2) and not _DSN_FROM.search(m["from"])]
             if theirs:
                 out[t] = _snippet(theirs[-1]["text"])
         return out
@@ -276,7 +276,8 @@ def replies(thread_ids, box=1):
                              metadataHeaders=["From"]).execute()
         msgs = [m for m in th.get("messages", []) if "DRAFT" not in m.get("labelIds", [])]
         theirs = [m for m in msgs if "SENT" not in m.get("labelIds", []) and C.SENDER_EMAIL.lower() not in
-                  next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "").lower()]
+                  next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "").lower()
+                  and not _DSN_FROM.search(next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), ""))]
         if theirs:
             out[t] = theirs[-1].get("snippet", "")
     return out
@@ -355,7 +356,8 @@ def thread_state(thread_id, box=1):
     """Who wrote last and when: returns dict(creator_replied, yulia_replied_after, n)."""
     if box == 2:
         froms = ["me" if _is_mine(m, 2) else "them"
-                 for m in _thread_msgs(thread_id) if "\\draft" not in m["labels"]]
+                 for m in _thread_msgs(thread_id)
+                 if "\\draft" not in m["labels"] and not _DSN_FROM.search(m["from"])]   # bounces are not replies
     else:
         th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata",
                                           metadataHeaders=["From"]).execute()
@@ -364,6 +366,8 @@ def thread_state(thread_id, box=1):
             if "DRAFT" in m.get("labelIds", []):
                 continue
             f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
+            if _DSN_FROM.search(f):   # a bounce (mailer-daemon) is not a creator reply
+                continue
             mine = "SENT" in m.get("labelIds", []) or C.SENDER_EMAIL.lower() in f.lower()
             froms.append("me" if mine else "them")
     creator = "them" in froms
@@ -464,7 +468,7 @@ _SOFT = re.compile(r"delayed|temporar|try again|mailbox full|over quota|too many
 def _is_hard_bounce(text):
     return bool(_HARD.search(text or "")) and not _SOFT.search(text or "")
 
-def find_bounce_threads(box=1, days=3):
+def find_bounce_threads(box=1, days=10):
     """Hard-bounced threads of the last days: [{thread, hard, human_reply}]. A thread holds our email + the bounce."""
     out = {}
     if box == 2:
