@@ -23,7 +23,7 @@ _LOCK = threading.Lock()
 
 
 def _get(path, **params):
-    global CALLS
+    global CALLS, REMAINING
     if DEADLINE and time.time() > DEADLINE:
         raise RuntimeError("search deadline reached - sending what was found")
     if REMAINING is not None and REMAINING < getattr(C, "API_RESERVE", 0):
@@ -37,7 +37,6 @@ def _get(path, **params):
         except requests.RequestException as e:
             print(f"  API {path} error {e.__class__.__name__}", flush=True); continue
         try:
-            global REMAINING
             _rem = r.headers.get("x-ratelimit-requests-remaining")
             if _rem is not None:
                 REMAINING = int(_rem)
