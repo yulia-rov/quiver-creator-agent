@@ -959,6 +959,10 @@ def reminders():
             declines()
         except Exception:
             traceback.print_exc()
+        try:
+            first_reply_drafts()
+        except Exception:
+            traceback.print_exc()
     try:
         res = followups()
     except Exception:
@@ -1044,6 +1048,60 @@ def declines(dry=False):
 
 def declines_dry():
     declines(dry=True)
+
+
+def first_reply_drafts(dry=False):
+    """First reply that is not a decline (interest / question / price / yes): a PERSONAL draft in the same Gmail thread that thanks her,
+    answers her question and asks for an audience screenshot (age, gender, countries). Never sends: Yulia presses Send.
+    Prices are not discussed before the screenshot. CRM -> 'In talk'; queue -> 'reply drafted'."""
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    cutoff = str(datetime.date.today() - datetime.timedelta(days=21))
+    out = []
+    boxes = (1, 2) if gmail.box2_enabled() else (1,)
+    for n, r in enumerate(rows):
+        if not n or len(r) < 12 or r[9] not in ("sent", "followed up") or not r[11].strip() or r[0] < cutoff:
+            continue
+        box = _box_of(r)
+        if box not in boxes:
+            continue
+        tid, handle = r[11].strip(), r[1]
+        try:
+            st = gmail.thread_state(tid, box=box)
+            if not st["creator_replied"] or st["yulia_replied_after"]:
+                continue
+            txt = gmail.last_reply_text(tid, box=box)
+            if _STOP_RE.search(txt):
+                continue
+            info = classify(txt)
+            if info["kind"] not in ("YES", "PRICE", "INTEREST", "QUESTION"):
+                continue   # declines, agencies, auto-replies and unclear ones are not drafted here
+            if info["agency_like"]:
+                continue
+            body = writer.screenshot_reply(handle, _first(r), txt)
+            if dry:
+                out.append((handle, info["kind"], txt[:200], body)); continue
+            gmail.draft_reply(tid, r[3], r[7], body, box=box)
+            ws.update(f"J{n + 1}", [["reply drafted"]])
+            crm.update_creator(handle, status="In talk", note=f"{datetime.date.today()}: replied ({info['kind']}), draft asking for audience screenshot")
+            out.append((handle, info["kind"], txt[:200], body))
+        except Exception:
+            traceback.print_exc()
+            out.append((handle, "ERROR", "", "draft failed, left as is"))
+    print("first_reply_drafts:", len(out), flush=True)
+    if out:
+        try:
+            lines = []
+            for h, k, her, body in out:
+                lines.append(f"{h} ({k})\nHer words: {her.strip()}\n--- draft ---\n{body}\n")
+            gmail.send_report(("🧪 " if dry else "✍️ ") + f"{len(out)} reply drafts " + ("(test, nothing saved)" if dry else "ready in Gmail → Drafts"),
+                              "\n".join(lines))
+        except Exception:
+            traceback.print_exc()
+    return out
+
+def first_reply_drafts_dry():
+    first_reply_drafts(dry=True)
 
 def morning():
     print("morning step is switched off (one daily run at 15:00, see daily)", flush=True)
@@ -1162,4 +1220,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "drafts": _guard(first_reply_drafts), "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
