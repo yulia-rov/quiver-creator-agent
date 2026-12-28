@@ -270,3 +270,4 @@ USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))   # pri
 
 QUEUE_TARGET = 170          # keepfull: keep this many ready emails in the queue (140 + buffer for pre-send removals)
 KEEPFULL_RUNS_PER_DAY = 4   # cron-job.org starts keepfull every 6 h
+DECLINES_LIVE = True        # 14:00 run handles clear declines (Yulia approved 28 Dec)
