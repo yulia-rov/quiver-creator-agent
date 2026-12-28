@@ -10,7 +10,7 @@ SEND_WINDOW_MIN = 12
 AUTO_REPLY = __import__('os').environ.get('AUTO_REPLY') == '1'   # 1 = agent itself sends thank-you declines and agency declines; prices/yes/unclear always go to Yulia as drafts # spread sends 15:00-16:30 Warsaw (9-10:30 am New York), both mailboxes in parallel
 BOUNCE_STOP_RATE = 0.05        # stop sending if >3% bounced
 SEND_PAUSE = (2, 6)           # seconds between first emails (Yulia, 25 Dec)
-FOLLOWUP_MIN_HOURS = 48        # one reminder only, at least 48h after the first email, exact time (Yulia, 25 Dec)
+FOLLOWUP_MIN_HOURS = 40        # one reminder only, >=40h after the first email, sent daily at 14:00 Warsaw = ~47h after a 15:00 first email (Yulia, 28 Dec)
 FOLLOWUP_PAUSE = (10, 25)      # seconds between reminders
 FOLLOWUP_MAX_PER_RUN = 250     # safety cap, oldest first
 

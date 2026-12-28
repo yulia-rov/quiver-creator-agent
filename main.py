@@ -808,10 +808,10 @@ def _report_reminders(res):
         gmail.send_report(f"⚠️ {n} reminders sent, CRM NOT fully updated", f"{n} reminders sent, CRM missed {res['crm_fail']}.")
     elif n:
         gmail.send_report(f"🔔 {n} Tiktok creators reminders sent",
-                          f"{n} Tiktok creators reminders sent (no reply after {C.FOLLOWUP_MIN_HOURS}h). CRM updated ✅")
+                          f"{n} Tiktok creators reminders sent (no reply for about 2 days). CRM updated ✅")
     else:
         gmail.send_report("🔔 0 Tiktok creators reminders sent",
-                          f"0 reminders today: no one is past {C.FOLLOWUP_MIN_HOURS}h without a reply.")
+                          f"0 reminders today: no one is past 2 days without a reply.")
 
 def _build_tomorrow():
     """Search until the queue holds DAILY_SEND_LIMIT ready emails for tomorrow (+20 buffer, some fall out at the pre-send check).
@@ -835,8 +835,8 @@ def _build_tomorrow():
 
 @_guard
 def daily():
-    """The one daily run, 15:00 Warsaw: 1) first emails  2) mail to Yulia  3) reminders (48h, no reply)  4) mail to Yulia
-    5) search for tomorrow. Each stage is isolated: a failure in one never blocks the next."""
+    """The daily run, 15:00 Warsaw: 1) first emails  2) mail to Yulia  3) bounce cleanup  4) search for tomorrow.
+    (Reminders run separately at 14:00 Warsaw, step "reminders".) Each stage is isolated: a failure in one never blocks the next."""
     if str(datetime.date.today()) in C_SKIP_DAYS or paused():
         print("not sending today (pause)"); return
     try:
@@ -850,13 +850,9 @@ def daily():
         _report_first_emails()
     except Exception:
         traceback.print_exc(); _alert("не удалось отправить итог по первым письмам", traceback.format_exc()[-1500:])
+    # reminders moved to their own run at 14:00 Warsaw (step "reminders"); here: bounce cleanup, then the search for tomorrow
     try:
-        res = followups()
-    except Exception:
-        traceback.print_exc()
-        res = {"sent": 0, "crm_fail": 0, "eligible": 0, "errors": ["reminders crashed: " + traceback.format_exc()[-500:]]}
-    try:
-        _report_reminders(res)
+        cleanup_bounces()
     except Exception:
         traceback.print_exc()
     _build_tomorrow()
@@ -936,6 +932,10 @@ def reminders():
         res = {"sent": 0, "crm_fail": 0, "eligible": 0, "errors": ["reminders crashed: " + traceback.format_exc()[-500:]]}
     try:
         _report_reminders(res)
+    except Exception:
+        traceback.print_exc()
+    try:
+        cleanup_bounces()   # also clean bounces of yesterday's batch before the 15:00 send
     except Exception:
         traceback.print_exc()
 
