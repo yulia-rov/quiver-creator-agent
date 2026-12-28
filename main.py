@@ -883,7 +883,7 @@ def daily():
     except Exception:
         traceback.print_exc(); _alert("не удалось отправить итог по первым письмам", traceback.format_exc()[-1500:])
     # reminders and the bounce cleanup run at 14:00 Warsaw (step "reminders"); here only the check letter for tomorrow
-    _build_tomorrow(search=False)   # search runs non-stop in its own job (step keepfull); here only the check letter
+    # search runs non-stop in its own job (step keepfull); no 'Tomorrow: only N of 140' letter any more (Yulia, 28 Dec)
 
 def _bounced_24h_rows(hours=72):
     since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
