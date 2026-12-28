@@ -1051,7 +1051,7 @@ def declines(dry=False):
                 out.append(f"{handle}: {action}  |  her words: {txt[:160]!r}"); continue
             if kind == "NO":
                 subj = r[7] if str(r[7]).startswith("Re:") else "Re: " + r[7]
-                gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=_first(r)), box=box)
+                gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=writer.her_name(txt, _first(r))), box=box)
                 crm.update_creator(handle, status="Declined", note=f"{datetime.date.today()}: declined, thank-you sent")
             else:
                 try:
