@@ -214,7 +214,7 @@ Creator: @{handle}. Her reply:
 Return only the email body."""
 
 
-def her_name(reply, fallback):
+def her_name(reply, fallback, display=""):
     """First name she signs her reply with (e.g. 'Best, mimi' -> 'Mimi'); fallback = name from her TikTok profile."""
     try:
         msg = client.messages.create(model=MODEL, max_tokens=60, messages=[{"role": "user", "content":
@@ -225,11 +225,11 @@ def her_name(reply, fallback):
             return n[0].upper() + n[1:] if n.islower() or n.isupper() else n
     except Exception:
         pass
-    return fallback
+    return display or fallback
 
 
-def screenshot_reply(handle, first, reply):
-    first = her_name(reply, first)
+def screenshot_reply(handle, first, reply, display=""):
+    first = her_name(reply, first, display)
     for _try in range(3):   # the model sometimes returns an empty answer: ask again
         msg = client.messages.create(model=MODEL, max_tokens=1500, messages=[{"role": "user",
               "content": SCREENSHOT_PROMPT.format(handle=handle, first=first, reply=reply[:2500])}])

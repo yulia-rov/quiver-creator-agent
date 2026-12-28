@@ -629,3 +629,23 @@ def replace_draft_greeting(thread_id, box, to, subject, new_first, transform=Non
         s.drafts().delete(userId="me", id=d["id"]).execute()
         done += 1
     return done
+
+
+def last_creator_name(thread_id, box=1):
+    """First word of the display name of her last message (From header), '' if none."""
+    try:
+        if box == 2:
+            theirs = [m for m in _thread_msgs(thread_id) if "\\draft" not in m["labels"] and not _is_mine(m, 2)]
+            frm = theirs[-1]["from"] if theirs else ""
+        else:
+            th = _svc().users().threads().get(userId="me", id=thread_id, format="metadata", metadataHeaders=["From"]).execute()
+            frm = ""
+            for m in th.get("messages", []):
+                if {"SENT", "DRAFT"} & set(m.get("labelIds", [])):
+                    continue
+                frm = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), frm)
+        name = email.utils.parseaddr(frm)[0].strip()
+        tok = re.sub(r"[^A-Za-z\u00C0-\u024F]", "", name.split()[0]) if name.split() else ""
+        return tok[:1].upper() + tok[1:].lower() if 2 <= len(tok) <= 20 else ""
+    except Exception:
+        return ""

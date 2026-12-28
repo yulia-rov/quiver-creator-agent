@@ -1051,7 +1051,7 @@ def declines(dry=False):
                 out.append(f"{handle}: {action}  |  her words: {txt[:160]!r}"); continue
             if kind == "NO":
                 subj = r[7] if str(r[7]).startswith("Re:") else "Re: " + r[7]
-                gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=writer.her_name(txt, _first(r))), box=box)
+                gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=writer.her_name(txt, _first(r), gmail.last_creator_name(tid, box))), box=box)
                 crm.update_creator(handle, status="Declined", note=f"{datetime.date.today()}: declined, thank-you sent")
             else:
                 try:
@@ -1110,7 +1110,7 @@ def first_reply_drafts(dry=False):
                 continue   # declines, agencies, auto-replies and unclear ones are not drafted here
             if info["agency_like"]:
                 continue
-            body = writer.screenshot_reply(handle, _first(r), txt)
+            body = writer.screenshot_reply(handle, _first(r), txt, gmail.last_creator_name(tid, box))
             if dry:
                 out.append((handle, info["kind"], txt[:200], body)); continue
             gmail.draft_reply(tid, r[3], r[7], body, box=box)
@@ -1169,7 +1169,7 @@ def redraft():
             def tr(old, _her=her, _r=r):
                 if "TikTok Analytics" not in old:
                     return None
-                return writer.screenshot_reply(_r[1], _first(_r), _her)
+                return writer.screenshot_reply(_r[1], _first(_r), _her, gmail.last_creator_name(tid, box))
             k = gmail.replace_draft_greeting(tid, box, r[3], r[7], _first(r), transform=tr)
             if k:
                 out.append(r[1])
