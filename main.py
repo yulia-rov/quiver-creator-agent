@@ -964,7 +964,7 @@ def reminders():
     First handles clear declines (thank-you reply, CRM Declined, archive), then reminders, then bounce cleanup."""
     if os.environ.get("DECLINES_LIVE") == "1" or getattr(C, "DECLINES_LIVE", False):
         try:
-            declines()
+            declines(legacy=False)
         except Exception:
             traceback.print_exc()
         try:
@@ -984,6 +984,11 @@ def reminders():
         cleanup_bounces()   # also clean bounces of yesterday's batch before the 15:00 send
     except Exception:
         traceback.print_exc()
+    if os.environ.get("DECLINES_LIVE") == "1" or getattr(C, "DECLINES_LIVE", False):
+        try:
+            declines(queue=False, legacy=True)   # slow part (older hand-written threads) runs LAST, once a day
+        except Exception:
+            traceback.print_exc()
 
 afternoon = daily            # cron-job.org 15:00 job still calls step "afternoon"
 
@@ -992,7 +997,7 @@ DECLINE_REPLY = "Hi {first},\n\nThank you for letting me know, wishing you all t
 _STOP_RE = re.compile(r"\b(stop|unsubscribe|remove me|don'?t (email|contact)|do not (email|contact)|spam)\b", re.I)
 
 
-def declines(dry=False):
+def declines(dry=False, legacy=True, queue=True):
     """Clear declines (Yulia, 28 Dec, variant A): reply 'Thank you for letting me know...', CRM -> Declined,
     archive the thread with label 'Declined' (nothing is deleted). 'stop/unsubscribe' -> Do not contact, no reply.
     Everything else (prices, questions, interest, unclear) is left untouched for Yulia."""
@@ -1002,7 +1007,13 @@ def declines(dry=False):
     out = []
     boxes = (1, 2) if gmail.box2_enabled() else (1,)
     items, seen_h = [], set()
+    if legacy and not queue:
+        for r in rows[1:]:
+            if len(r) > 11 and r[11].strip():
+                seen_h.add(r[1].lstrip('@').lower())
     for n, r in enumerate(rows):
+        if not queue:
+            break
         if not n or len(r) < 12 or r[9] not in ("sent", "followed up") or not r[11].strip() or r[0] < cutoff:
             continue
         if _box_of(r) not in boxes:
@@ -1011,6 +1022,8 @@ def declines(dry=False):
         items.append((n, r))
     # older creators written to by hand before the agent (only in the Creators tab): find their thread by e-mail
     try:
+        if not legacy:
+            raise StopIteration
         cws = crm._client().worksheet(crm.TAB)
         cutoff_old = str(datetime.date.today() - datetime.timedelta(days=35))
         for cn, cr in enumerate(cws.get_all_values()):
@@ -1026,6 +1039,8 @@ def declines(dry=False):
                 # fake queue row: [date, handle, name, email, .., .., .., subject, .., status, .., thread, box]
                 fr = [cr[10], cr[0], "", cr[7].strip(), "", "", "", f"Collab {cr[0]} x Quiver", "", "sent", "", tid, str(box)]
                 items.append((None, fr))
+    except StopIteration:
+        pass
     except Exception:
         traceback.print_exc()
     for n, r in items:
