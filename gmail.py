@@ -521,3 +521,39 @@ def trash_thread(thread_id, box=1):
         return len(uids)
     _svc().users().threads().trash(userId="me", id=thread_id).execute()
     return 1
+
+
+def archive_thread(thread_id, box=1, label="Declined"):
+    """Take the thread out of the Inbox (archive) and put the label on it. Nothing is deleted."""
+    if box == 2:
+        c = _imap()
+        try:
+            c.create(_quote(label))      # exists already -> harmless NO
+        except Exception:
+            pass
+        typ, _ = c.select(_quote(_folders(c)["all"]))
+        if typ != "OK":
+            raise RuntimeError("IMAP: cannot open All Mail for writing")
+        uids = _search(c, "X-GM-THRID", str(int(thread_id, 16)))
+        if not uids:
+            return 0
+        ids = b",".join(uids).decode()
+        typ, _ = c.uid("COPY", ids, _quote(label))
+        if typ != "OK":
+            raise RuntimeError("IMAP: label copy failed")
+        typ, _ = c.select("INBOX")
+        if typ == "OK":
+            inb = _search(c, "X-GM-THRID", str(int(thread_id, 16)))
+            if inb:
+                c.uid("STORE", b",".join(inb).decode(), "+FLAGS", "(\\Deleted)")
+                c.expunge()   # in Gmail this only removes the Inbox label = archive
+        return len(uids)
+    s = _svc().users()
+    lid = None
+    for l in s.labels().list(userId="me").execute().get("labels", []):
+        if l["name"].lower() == label.lower():
+            lid = l["id"]; break
+    if not lid:
+        lid = s.labels().create(userId="me", body={"name": label}).execute()["id"]
+    s.threads().modify(userId="me", id=thread_id, body={"addLabelIds": [lid], "removeLabelIds": ["INBOX"]}).execute()
+    return 1

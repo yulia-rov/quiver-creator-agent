@@ -952,7 +952,13 @@ def cleanup_bounces():
 
 def reminders():
     """Manual retry: ONLY reminders (48h, no reply) + the mail to Yulia. No first emails, no search.
-    Safe to run repeatedly: anyone already reminded or who replied is skipped."""
+    Safe to run repeatedly: anyone already reminded or who replied is skipped.
+    First handles clear declines (thank-you reply, CRM Declined, archive), then reminders, then bounce cleanup."""
+    if os.environ.get("DECLINES_LIVE") == "1" or getattr(C, "DECLINES_LIVE", False):
+        try:
+            declines()
+        except Exception:
+            traceback.print_exc()
     try:
         res = followups()
     except Exception:
@@ -968,6 +974,76 @@ def reminders():
         traceback.print_exc()
 
 afternoon = daily            # cron-job.org 15:00 job still calls step "afternoon"
+
+
+DECLINE_REPLY = "Hi {first},\n\nThank you for letting me know, wishing you all the best!"
+_STOP_RE = re.compile(r"\b(stop|unsubscribe|remove me|don'?t (email|contact)|do not (email|contact)|spam)\b", re.I)
+
+
+def declines(dry=False):
+    """Clear declines (Yulia, 28 Dec, variant A): reply 'Thank you for letting me know...', CRM -> Declined,
+    archive the thread with label 'Declined' (nothing is deleted). 'stop/unsubscribe' -> Do not contact, no reply.
+    Everything else (prices, questions, interest, unclear) is left untouched for Yulia."""
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    cutoff = str(datetime.date.today() - datetime.timedelta(days=21))
+    out = []
+    boxes = (1, 2) if gmail.box2_enabled() else (1,)
+    for n, r in enumerate(rows):
+        if not n or len(r) < 12 or r[9] not in ("sent", "followed up") or not r[11].strip() or r[0] < cutoff:
+            continue
+        box = _box_of(r)
+        if box not in boxes:
+            continue
+        tid, handle = r[11].strip(), r[1]
+        try:
+            st = gmail.thread_state(tid, box=box)
+            if not st["creator_replied"] or st["yulia_replied_after"]:
+                continue
+            txt = gmail.last_reply_text(tid, box=box)
+            if _STOP_RE.search(txt):
+                kind, conf, agency = "STOP", 1.0, False
+            else:
+                info = classify(txt)
+                kind, conf, agency = info["kind"], info["conf"], info["agency_like"]
+            if kind == "STOP":
+                action = "stop: no reply, Do not contact"
+            elif kind == "NO" and conf >= 0.85 and not agency:
+                action = "decline: thank-you reply sent"
+            else:
+                continue   # not a clear decline -> Yulia handles it
+            if dry:
+                out.append(f"{handle}: {action}  |  her words: {txt[:160]!r}"); continue
+            if kind == "NO":
+                subj = r[7] if str(r[7]).startswith("Re:") else "Re: " + r[7]
+                gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=_first(r)), box=box)
+                crm.update_creator(handle, status="Declined", note=f"{datetime.date.today()}: declined, thank-you sent")
+            else:
+                try:
+                    crm.do_not_contact(handle, r[3], "asked to stop")
+                except Exception:
+                    traceback.print_exc()
+            ws.update(f"J{n + 1}", [["declined"]])
+            try:
+                gmail.archive_thread(tid, box=box)
+            except Exception:
+                traceback.print_exc(); out.append(f"{handle}: {action}, but archiving failed")
+                continue
+            out.append(f"{handle}: {action}")
+        except Exception:
+            traceback.print_exc()
+            out.append(f"{handle}: error, left as is")
+    print("declines:", out, flush=True)
+    if out:
+        try:
+            gmail.send_report(("🧪 " if dry else "🙅 ") + f"{len(out)} declines " + ("found (test, nothing sent)" if dry else "handled"),
+                              "\n".join("• " + x for x in out))
+        except Exception:
+            traceback.print_exc()
+    return out
+
+def declines_dry():
+    declines(dry=True)
 
 def morning():
     print("morning step is switched off (one daily run at 15:00, see daily)", flush=True)
@@ -1086,4 +1162,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "keepfull": _guard(keep_full), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
