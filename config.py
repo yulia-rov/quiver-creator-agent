@@ -265,5 +265,5 @@ PRIORITY_USER_QUERIES = [
     "pregnancy fitness", "prenatal fitness", "prenatal coach", "pregnancy workout",
     "sexual health", "sexual wellness", "sex educator", "intimacy", "intimacy coach", "leaks", "bladder leaks", "incontinence",
 ]
-PRIORITY_PAGES = 60          # pages (20 accounts each) per priority query
+PRIORITY_PAGES = 200          # pages (20 accounts each) per priority query
 USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))   # priority first
