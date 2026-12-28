@@ -557,3 +557,75 @@ def archive_thread(thread_id, box=1, label="Declined"):
         lid = s.labels().create(userId="me", body={"name": label}).execute()["id"]
     s.threads().modify(userId="me", id=thread_id, body={"addLabelIds": [lid], "removeLabelIds": ["INBOX"]}).execute()
     return 1
+
+
+_GREET_RE = re.compile(r"^Hi (.+?),\s*$")
+_DRAFTS_CACHE = {}
+
+
+def _fix_body(body, new_first):
+    """Returns the body with a corrected first line, or None if it is not one of our screenshot drafts / already right."""
+    lines = body.replace("\r\n", "\n").split("\n")
+    if not lines or "TikTok Analytics" not in body:
+        return None
+    mt = _GREET_RE.match(lines[0].strip())
+    if not mt or mt.group(1) == new_first:
+        return None
+    lines[0] = f"Hi {new_first},"
+    return "\n".join(lines)
+
+
+def replace_draft_greeting(thread_id, box, to, subject, new_first):
+    """Fix the greeting line ('Hi LYNDSIE,' -> 'Hi Lyndsie,') in OUR screenshot drafts of this thread. New draft first, old one deleted after."""
+    done = 0
+    if box == 2:
+        c = _imap()
+        typ, _ = c.select(_quote(_folders(c)["drafts"]))
+        if typ != "OK":
+            raise RuntimeError("IMAP: cannot open Drafts")
+        uids = _search(c, "X-GM-THRID", str(int(thread_id, 16)))
+        todo = []
+        for u in uids:
+            typ, data = c.uid("FETCH", u, "(BODY.PEEK[])")
+            raw = next((it[1] for it in data or [] if isinstance(it, tuple)), None)
+            if raw is None:
+                continue
+            nb = _fix_body(_text(email.message_from_bytes(raw)), new_first)
+            if nb:
+                todo.append((u, nb))
+        for u, nb in todo:
+            draft_reply(thread_id, to, subject, nb, box=2)
+            c = _imap()
+            c.select(_quote(_folders(c)["drafts"]))
+            c.uid("STORE", u, "+FLAGS", "(\\Deleted)")
+            c.expunge()
+            done += 1
+        return done
+    s = _svc().users()
+    if "list" not in _DRAFTS_CACHE:
+        items, tok = [], None
+        while True:
+            r = s.drafts().list(userId="me", maxResults=500, **({"pageToken": tok} if tok else {})).execute()
+            items += r.get("drafts", [])
+            tok = r.get("nextPageToken")
+            if not tok:
+                break
+        _DRAFTS_CACHE["list"] = items
+    for d in _DRAFTS_CACHE["list"]:
+        if d.get("message", {}).get("threadId") != thread_id:
+            continue
+        full = s.drafts().get(userId="me", id=d["id"], format="full").execute()
+        body = ""
+        stack = [full["message"]["payload"]]
+        while stack:
+            p = stack.pop(0)
+            if p.get("mimeType") == "text/plain" and p.get("body", {}).get("data"):
+                body = base64.urlsafe_b64decode(p["body"]["data"]).decode("utf-8", "ignore"); break
+            stack += p.get("parts", [])
+        nb = _fix_body(body, new_first)
+        if not nb:
+            continue
+        draft_reply(thread_id, to, subject, nb, box=1)
+        s.drafts().delete(userId="me", id=d["id"]).execute()
+        done += 1
+    return done
