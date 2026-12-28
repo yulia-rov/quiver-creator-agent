@@ -267,3 +267,6 @@ PRIORITY_USER_QUERIES = [
 ]
 PRIORITY_PAGES = 200          # pages (20 accounts each) per priority query
 USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))   # priority first
+
+QUEUE_TARGET = 170          # keepfull: keep this many ready emails in the queue (140 + buffer for pre-send removals)
+KEEPFULL_RUNS_PER_DAY = 4   # cron-job.org starts keepfull every 6 h

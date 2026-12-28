@@ -762,6 +762,37 @@ def _queued_count():
     """First emails ready and waiting in the queue (tomorrow's batch)."""
     return sum(1 for r in crm.queue_ws().get_all_values()[1:] if len(r) > 9 and r[9] == "queued")
 
+
+def keep_full():
+    """Non-stop search (Yulia, 28 Dec): keep the queue at QUEUE_TARGET ready emails so the 15:00 send always has 140.
+    Started every few hours by cron-job.org; exits at once when the queue is full. Paces itself to the RapidAPI plan."""
+    target = getattr(C, "QUEUE_TARGET", C.DAILY_SEND_LIMIT + 30)
+    need = target - _queued_count()
+    print(f"keepfull: queue has {_queued_count()} of {target}, needs {need}", flush=True)
+    if need <= 0:
+        print("queue is full, nothing to search"); return
+    # probe: one cheap call tells us how many requests the RapidAPI plan has left (response header)
+    try:
+        tiktok.search_users("pelvic floor", offset=0)
+    except Exception as e:
+        print("probe failed:", str(e)[:150], flush=True)
+    global MAX_CALLS
+    rem = tiktok.REMAINING
+    if rem is not None:
+        today = datetime.date.today()
+        end = datetime.date(today.year, today.month, 17)
+        if end <= today:
+            end = datetime.date(today.year + (today.month == 12), today.month % 12 + 1, 17)
+        days = max(1, (end - today).days)
+        per_day = max(0, rem - C.API_RESERVE) / days
+        per_run = int(per_day / getattr(C, "KEEPFULL_RUNS_PER_DAY", 4))
+        print(f"plan has {rem} requests left, {days} days to renewal -> {int(per_day)}/day, {per_run} for this run", flush=True)
+        if per_run < 500:
+            print("not enough plan requests left for a run"); return
+        MAX_CALLS = min(MAX_CALLS, per_run)
+    tiktok.DEADLINE = time.time() + 5 * 3600
+    find(need)
+
 def _crm_check(handles):
     """How many of these handles are in the Creators tab. Used so that 'CRM updated' is only written when it is true."""
     ws = crm._client().worksheet(crm.TAB)
@@ -813,19 +844,20 @@ def _report_reminders(res):
         gmail.send_report("🔔 0 Tiktok creators reminders sent",
                           f"0 reminders today: no one is past 2 days without a reply.")
 
-def _build_tomorrow():
+def _build_tomorrow(search=True):
     """Search until the queue holds DAILY_SEND_LIMIT ready emails for tomorrow (+20 buffer, some fall out at the pre-send check).
     Silent unless it falls short."""
     need = C.DAILY_SEND_LIMIT - _queued_count()
     print(f"tomorrow's queue needs {need} more", flush=True)
     if need <= 0:
         return
-    tiktok.DEADLINE = time.time() + 4.5 * 3600
-    try:
-        find(need + 20)
-    except Exception:
-        traceback.print_exc()
-        _alert("поиск на завтра упал", traceback.format_exc()[-1500:])
+    if search:
+        tiktok.DEADLINE = time.time() + 4.5 * 3600
+        try:
+            find(need + 20)
+        except Exception:
+            traceback.print_exc()
+            _alert("поиск на завтра упал", traceback.format_exc()[-1500:])
     have = _queued_count()
     if have < C.DAILY_SEND_LIMIT:
         gmail.send_report(f"⚠️ Tomorrow: only {have} of {C.DAILY_SEND_LIMIT} ready",
@@ -855,7 +887,7 @@ def daily():
         cleanup_bounces()
     except Exception:
         traceback.print_exc()
-    _build_tomorrow()
+    _build_tomorrow(search=False)   # search runs non-stop in its own job (step keepfull); here only the check letter
 
 def _bounced_24h_rows(hours=72):
     since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
@@ -1058,4 +1090,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "keepfull": _guard(keep_full), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
