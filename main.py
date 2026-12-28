@@ -156,7 +156,7 @@ def find(target=None):
                 break
             print(f"search '{q}': found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
             users = []
-            for _pg in range(getattr(C, "USER_QUERY_PAGES", 1)):
+            for _pg in range(getattr(C, "PRIORITY_PAGES", 1) if q in getattr(C, "PRIORITY_USER_QUERIES", ()) else getattr(C, "USER_QUERY_PAGES", 1)):
                 try:
                     _u, _more, _cur = tiktok.search_users(q, offset=_pg * 20)
                 except RuntimeError:

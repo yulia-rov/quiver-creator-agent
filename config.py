@@ -252,3 +252,18 @@ EMAIL_USER_QUERIES = [f"{n} {w}" for n in _NICHES for w in _EMAIL_WORDS]
 USER_QUERIES = list(dict.fromkeys(EMAIL_USER_QUERIES + USER_QUERIES))   # email queries first
 USER_QUERY_PAGES = 4        # pages per account query (20 accounts per page)
 API_RESERVE = 20_000        # stop searching when the RapidAPI plan has fewer requests left than this
+
+
+# --- 28 Dec (Yulia): priority = professionals / niche experts; go DEEP into results, not only top accounts ---
+PRIORITY_USER_QUERIES = [
+    "nurse", "registered nurse", "nurse mom", "labor and delivery nurse", "postpartum nurse", "nurse practitioner",
+    "pelvic floor expert", "pelvic floor PT", "pelvic floor physical therapist", "pelvic floor physio", "pelvic health",
+    "core expert", "core coach", "postpartum trainer", "postpartum coach", "postpartum fitness", "postpartum",
+    "women's physio", "womens physio", "women's health physio", "women's health", "womens health coach",
+    "somatic yoga", "somatic movement", "strength training women", "strength coach women", "fitness coach", "women's fitness coach",
+    "fitness", "movement coach", "pilates instructor", "movement coach pilates", "pilates coach",
+    "pregnancy fitness", "prenatal fitness", "prenatal coach", "pregnancy workout",
+    "sexual health", "sexual wellness", "sex educator", "intimacy", "intimacy coach", "leaks", "bladder leaks", "incontinence",
+]
+PRIORITY_PAGES = 10          # pages (20 accounts each) per priority query
+USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))   # priority first
