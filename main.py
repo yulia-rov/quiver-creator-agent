@@ -559,7 +559,7 @@ def _indent(t):
 
 
 def _first(r):
-    n = (r[2] or r[1]).lstrip("@").split()[0] if (r[2] or r[1]) else "there"
+    n = r[2].split()[0] if (r[2] or "").strip() else "there"   # handle is not a name: use "there" when the profile name is empty
     n = re.sub(r"[^\w'\-]", "", n) or "there"   # drop emoji / punctuation glued to the name
     return n.capitalize() if (n.islower() or n.isupper()) else n
 
