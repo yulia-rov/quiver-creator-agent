@@ -149,16 +149,19 @@ def find(target=None):
                 _video(q, page, users_)
 
         # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
-        uq = C.USER_QUERIES[:]
-        random.shuffle(uq)
+        _pri = [q for q in C.USER_QUERIES if q in getattr(C, "PRIORITY_USER_QUERIES", ())]
+        _rest = [q for q in C.USER_QUERIES if q not in _pri]
+        random.shuffle(_pri); random.shuffle(_rest)
+        uq = _pri + _rest   # priority (professionals / niche experts) first, then the rest
         for q in uq:
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break
             print(f"search '{q}': found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
             users = []
+            _cur = 0
             for _pg in range(getattr(C, "PRIORITY_PAGES", 1) if q in getattr(C, "PRIORITY_USER_QUERIES", ()) else getattr(C, "USER_QUERY_PAGES", 1)):
                 try:
-                    _u, _more, _cur = tiktok.search_users(q, offset=_pg * 20)
+                    _u, _more, _nxt = tiktok.search_users(q, offset=_cur)
                 except RuntimeError:
                     raise
                 except Exception as e:
@@ -166,6 +169,8 @@ def find(target=None):
                 users += _u
                 if not _more or not _u:
                     break
+                _cur = _nxt if isinstance(_nxt, int) and _nxt > _cur else _cur + 20
+            print(f"  '{q}': {_pg + 1} pages, {len(users)} accounts", flush=True)
             fresh = []
             for p in users:
                 h = p["handle"]
