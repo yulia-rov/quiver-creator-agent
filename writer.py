@@ -205,6 +205,7 @@ Write a SHORT, warm, friendly reply (45-85 words), the way a kind real person ty
 2. Then ask simply: "Could you share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?"
 3. Then exactly this one sentence: "It helps us put together the right offer for you." Do NOT mention rates, prices or payment at all.
 4. No signature (added automatically).
+If she said something kind or generous (e.g. that she will keep her rate low for a small company), thank her for it warmly and specifically in one sentence, WITHOUT naming or accepting any number and without discussing rates further. Answer her actual words.
 STYLE RULES: never write stock phrases like "We really appreciate you sharing", "thank you for sharing what you had in mind", "I appreciate you taking the time", "we're thrilled", "excited to explore". No flattery, no long thank-yous, no exclamation overload (one at most). Do not name any price or number, even if she did.
 FACTS you may use if she asks: Quiver is a pelvic floor exercises app for women; free Premium; about 20 minutes of filming; no script; no draft approval; we prepare a demo clip. Nothing else (no rights, no health claims, no dates).
 Language: English unless she wrote in another language, then reply in hers (translate the fixed sentence naturally).
