@@ -882,11 +882,7 @@ def daily():
         _report_first_emails()
     except Exception:
         traceback.print_exc(); _alert("не удалось отправить итог по первым письмам", traceback.format_exc()[-1500:])
-    # reminders moved to their own run at 14:00 Warsaw (step "reminders"); here: bounce cleanup, then the search for tomorrow
-    try:
-        cleanup_bounces()
-    except Exception:
-        traceback.print_exc()
+    # reminders and the bounce cleanup run at 14:00 Warsaw (step "reminders"); here only the check letter for tomorrow
     _build_tomorrow(search=False)   # search runs non-stop in its own job (step keepfull); here only the check letter
 
 def _bounced_24h_rows(hours=72):
