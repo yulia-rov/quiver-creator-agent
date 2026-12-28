@@ -575,7 +575,7 @@ def _fix_body(body, new_first):
     return "\n".join(lines)
 
 
-def replace_draft_greeting(thread_id, box, to, subject, new_first):
+def replace_draft_greeting(thread_id, box, to, subject, new_first, transform=None):
     """Fix the greeting line ('Hi LYNDSIE,' -> 'Hi Lyndsie,') in OUR screenshot drafts of this thread. New draft first, old one deleted after."""
     done = 0
     if box == 2:
@@ -590,7 +590,7 @@ def replace_draft_greeting(thread_id, box, to, subject, new_first):
             raw = next((it[1] for it in data or [] if isinstance(it, tuple)), None)
             if raw is None:
                 continue
-            nb = _fix_body(_text(email.message_from_bytes(raw)), new_first)
+            nb = (transform or (lambda b: _fix_body(b, new_first)))(_text(email.message_from_bytes(raw)))
             if nb:
                 todo.append((u, nb))
         for u, nb in todo:
@@ -622,7 +622,7 @@ def replace_draft_greeting(thread_id, box, to, subject, new_first):
             if p.get("mimeType") == "text/plain" and p.get("body", {}).get("data"):
                 body = base64.urlsafe_b64decode(p["body"]["data"]).decode("utf-8", "ignore"); break
             stack += p.get("parts", [])
-        nb = _fix_body(body, new_first)
+        nb = (transform or (lambda b: _fix_body(b, new_first)))(body)
         if not nb:
             continue
         draft_reply(thread_id, to, subject, nb, box=1)

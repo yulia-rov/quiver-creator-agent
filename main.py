@@ -1130,6 +1130,30 @@ def fix_greetings():
     if out or errs:
         gmail.send_report(f"✏️ Greetings fixed in {len(out)} drafts", "\n".join(["• " + x for x in out] + [f"error: {e}" for e in errs]))
 
+def redraft():
+    """Rewrite our screenshot drafts with the current (simpler) text. Same thread, same recipient; only drafts that contain 'TikTok Analytics'."""
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    cutoff = str(datetime.date.today() - datetime.timedelta(days=30))
+    out, errs = [], []
+    for n, r in enumerate(rows):
+        if not n or len(r) < 12 or r[9] != "reply drafted" or not r[11].strip() or r[0] < cutoff:
+            continue
+        box, tid = _box_of(r), r[11].strip()
+        try:
+            her = gmail.last_reply_text(tid, box=box)
+            def tr(old, _her=her, _r=r):
+                if "TikTok Analytics" not in old:
+                    return None
+                return writer.screenshot_reply(_r[1], _first(_r), _her)
+            k = gmail.replace_draft_greeting(tid, box, r[3], r[7], _first(r), transform=tr)
+            if k:
+                out.append(r[1])
+        except Exception:
+            traceback.print_exc(); errs.append(r[1])
+    print("redraft:", len(out), "errors:", errs, flush=True)
+    gmail.send_report(f"✏️ {len(out)} drafts rewritten" + (f", {len(errs)} errors" if errs else ""), "\n".join(["• " + x for x in out] + [f"error: {e}" for e in errs]))
+
 def morning():
     print("morning step is switched off (one daily run at 15:00, see daily)", flush=True)
 
@@ -1247,4 +1271,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "drafts": _guard(first_reply_drafts), "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
