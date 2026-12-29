@@ -292,3 +292,26 @@ NEW_NICHE_USER_QUERIES = [
 ]
 # after the priority list, before the older queries
 USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + NEW_NICHE_USER_QUERIES + USER_QUERIES))
+
+
+# --- 29 Dec (Yulia, "A + B"): her priority tags + professionals; adjacent tags (A). Tags mined from creators who answered (B) come from the 'mined_tags' flag ---
+YULIA_PRIORITY_HASHTAGS = [
+    "pelvicfloor", "pelvicfloorpt", "pelvicfloortrainer", "pelvicfloorcoach", "pelvicflooreducation", "pelvicfloorphysio",
+    "pelvicfloorexercises", "pelvichealth", "nursesoftiktok", "nurselife", "nursemom", "strengthtraining", "strengthtrainer",
+    "womenstrengthtraining", "postpartumtrainer", "postpartumfitness", "somaticyoga", "somaticmovement",
+    "womenssexualhealth", "sexualhealtheducation", "sexualwellness",
+]
+ADJACENT_HASHTAGS = [
+    "diastasisrecti", "diastasisrectirecovery", "postpartumrecovery", "postpartumbody", "postpartumworkout", "csectionrecovery",
+    "kegels", "kegelexercises", "bladderleaks", "stressincontinence", "prolapse", "hypopressives", "deepcorework", "corecoach",
+    "breathworkwomen", "diaphragmaticbreathing", "hipmobilitywomen", "pilatesforwomen", "pilatesmom", "wallpilates",
+    "lowimpactworkout", "menopausefitness", "perimenopausefitness", "womenshealthcoach", "womenshealtheducation", "vaginalhealth",
+    "painfulintercourse", "sextherapy", "pelvicpain", "endometriosisawareness", "pregnancyworkout", "prenatalfitness",
+    "doulalife", "midwifelife", "womenshealthphysio", "physicaltherapist", "dpt", "personaltrainerwomen",
+]
+HASHTAGS = list(dict.fromkeys(YULIA_PRIORITY_HASHTAGS + HASHTAGS + ADJACENT_HASHTAGS))
+PRIORITY_USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + [
+    "pelvic floor", "pelvic floor trainer", "pelvic floor coach", "pelvic floor education", "pelvic floor educator",
+    "women's sexual health", "womens sexual health", "strength training", "strength trainer", "physical therapist", "DPT",
+]))
+USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))

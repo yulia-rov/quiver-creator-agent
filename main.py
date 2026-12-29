@@ -25,7 +25,38 @@ def _yield(st):
     return (st["passes"] + 1) / (st["requests"] + 50)
 
 
+_GENERIC_TAGS = {"fyp", "foryou", "foryoupage", "viral", "trending", "fy", "xyzbca", "tiktok", "reels", "explore", "mom", "momsoftiktok", "womenshealth", "health", "wellness", "fitness", "motivation", "love", "life", "lifestyle", "tiktokmademebuyit", "ad", "sponsored"}
+
+
+def minetags():
+    """B: learn from the creators who ANSWERED (In talk / Agreed / Posted): take the hashtags they use in their latest videos,
+    keep the ones several of them share, and add them to the search (flag 'mined_tags'). Cheap: ~2 API calls per creator."""
+    import re as _re
+    cws = crm._client().worksheet(crm.TAB)
+    handles = [r[0] for r in cws.get_all_values()[3:] if len(r) > 9 and r[0].startswith("@") and r[9] in ("In talk", "Agreed", "Posted")][-70:]
+    from collections import Counter
+    cnt, who = Counter(), 0
+    for h in handles:
+        try:
+            uid = tiktok.profile(h.lstrip("@"))["uid"]
+            vids = tiktok.recent_videos(uid, pages=1)
+        except Exception:
+            continue
+        tags = {t.lower() for v in vids for t in _re.findall(r"#([A-Za-z][A-Za-z0-9_]{3,30})", v["desc"])}
+        cnt.update(tags - _GENERIC_TAGS); who += 1
+    known = set(C.HASHTAGS)
+    mined = [t for t, n in cnt.most_common(120) if n >= 2 and t not in known][:40]
+    crm.set_flag("mined_tags", mined)
+    print(f"minetags: {who} creators read, {len(mined)} new tags: {mined}", flush=True)
+
+
 def find(target=None):
+    try:
+        for _t in (crm.get_flags().get("mined_tags") or []):
+            if _t not in C.HASHTAGS:
+                C.HASHTAGS.append(_t)
+    except Exception:
+        traceback.print_exc()
     handles, emails = crm.known_handles_and_emails()
     seen_before = crm.load_seen()
     stats = crm.load_tag_stats()
@@ -1441,4 +1472,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
