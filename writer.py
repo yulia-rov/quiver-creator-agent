@@ -221,7 +221,7 @@ def her_name(reply, fallback, display=""):
             "Below is an email reply from a creator. If she signs it with a first name or says her name (e.g. after 'Best,', 'Thanks,', 'Xx', 'I'm Anna'), "
             "answer with ONLY that first name, properly capitalized (one word, letters only). If there is no clear first name, answer NONE.\n\n" + reply[:2500]}])
         n = _txt(msg).strip().split()[0].strip(".,!:;-*_\"'") if _txt(msg).strip() else ""
-        if n and n.upper() != "NONE" and n.isalpha() and 2 <= len(n) <= 20:
+        if n and n.upper() != "NONE" and n.isalpha() and 2 <= len(n) <= 20 and n.lower() not in ("yulia", "quiver", "beachhead", "founder", "sister", "team"):
             return n[0].upper() + n[1:] if n.islower() or n.isupper() else n
     except Exception:
         pass
@@ -303,8 +303,10 @@ _BAD = re.compile(r"[$£€]\s?\d|\d\s?(usd|eur|gbp|cad)\b|\brates?\b|\bprices?\
 
 def check_autoreply(body, first, reply):
     """'' if the text may be sent automatically, otherwise the reason."""
-    if not body.startswith(f"Hi {first},"):
+    if not body.startswith(f"Hi {first},") or first.strip().lower() in ("yulia", "quiver", "there", "") and False:
         return "greeting"
+    if first.strip().lower() in ("yulia", "quiver", "beachhead", "founder"):
+        return "greeting name is ours, not hers"
     if SCREENSHOT_LINE not in body:
         return "screenshot question missing"
     if not body.rstrip().endswith(FIXED_LINE):
