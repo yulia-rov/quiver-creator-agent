@@ -320,8 +320,9 @@ def check_autoreply(body, first, reply):
     last = "no answer"
     for _try in range(3):   # the model sometimes returns an empty answer: ask again
         try:
-            j = client.messages.create(model=MODEL, max_tokens=300, messages=[{"role": "user",
+            j = client.messages.create(model=MODEL, max_tokens=3000, messages=[{"role": "user",
                   "content": AUTOREPLY_JUDGE.format(reply=reply[:2000], body=body)}])
+            print("   judge stop_reason:", getattr(j, "stop_reason", "?"), "blocks:", [getattr(b, "type", "?") for b in j.content], flush=True)
             t = _txt(j).strip()
         except Exception as e:
             last = "judge error: " + (str(e)[:80] or type(e).__name__)
