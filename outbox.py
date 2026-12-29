@@ -172,8 +172,8 @@ def check_posts():
     rows = []
     for r in deals[4:]:
         h = (r[0] if r else "").strip().lstrip("@")
-        agree = r[8].strip() if len(r) > 8 else ""
-        posted = r[10].strip() if len(r) > 10 else ""
+        agree = r[9].strip() if len(r) > 9 else ""
+        posted = r[11].strip() if len(r) > 11 else ""
         if not h or not agree:
             continue
         try:
@@ -195,8 +195,8 @@ def check_posts():
 
 def deals_watch():
     """Automatic, runs inside the agent cron: for every Deals row with an 'I agree' date and no Posted date, look at the creator's newest
-    TikToks. A new video with 'quiver' in the caption (after the agree date) -> fill F link, K Posted, L Keep live until (+14 days).
-    No video and the deadline (col J) passed -> one summary e-mail to Yulia. Never writes to creators."""
+    TikToks. A new video with 'quiver' in the caption (after the agree date) -> fill F link, L Posted, M Keep live until (+14 days); G = Instagram post link (not touched).
+    No video and the deadline (col K) passed -> one summary e-mail to Yulia. Never writes to creators."""
     import gspread
     from google.oauth2.service_account import Credentials
     import tiktok, gmail
@@ -220,8 +220,8 @@ def deals_watch():
     found, overdue, errors = [], [], []
     for n, r in enumerate(rows[4:], start=5):
         h = (r[0] if r else "").strip().lstrip("@")
-        agree = pdate(r[8] if len(r) > 8 else "")
-        posted = (r[10] if len(r) > 10 else "").strip()
+        agree = pdate(r[9] if len(r) > 9 else "")
+        posted = (r[11] if len(r) > 11 else "").strip()
         if not h or not agree or posted:
             continue
         try:
@@ -239,10 +239,10 @@ def deals_watch():
             d, v = sorted(hits, key=lambda x: x[0])[0]       # the first Quiver video
             link = re.sub(r"\?.*$", "", v["url"])
             ws.update(f"F{n}", [[link]])
-            ws.update(f"K{n}:L{n}", [[fmt(d.date()), fmt(d.date() + datetime.timedelta(days=14))]])
+            ws.update(f"L{n}:M{n}", [[fmt(d.date()), fmt(d.date() + datetime.timedelta(days=14))]])
             found.append(f"@{h}: video {link}, Posted {fmt(d.date())}, keep live until {fmt(d.date() + datetime.timedelta(days=14))} (written to Deals row {n})")
             continue
-        dl = pdate(r[9] if len(r) > 9 else "")
+        dl = pdate(r[10] if len(r) > 10 else "")
         if dl and dl < today:
             overdue.append(f"@{h}: deadline {fmt(dl)} passed ({(today - dl).days} d), no Quiver video on TikTok. Paid {r[3] if len(r) > 3 else '?'}. Deals row {n}")
     if found or overdue or errors:
