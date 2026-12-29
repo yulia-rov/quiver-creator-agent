@@ -327,3 +327,9 @@ ON_TOPIC_RE = _re_cfg.compile(r"pelvi|postpartum|post partum|diastasis|kegel|bla
 _before = len(VIDEO_QUERIES)
 VIDEO_QUERIES = [q for q in VIDEO_QUERIES if ON_TOPIC_RE.search(q)]
 print(f"config: VIDEO_QUERIES {_before} -> {len(VIDEO_QUERIES)} on-topic") if __import__('os').environ.get('SHOW_CFG') else None
+
+# --- 29 Dec (Yulia, approved): off-topic tags removed, broad mom tags go LAST ---
+_OFFTOPIC_TAGS = set(NEW_NICHE_HASHTAGS) | {"selfconfidence", "deskjob", "sedentarylifestyle", "longevity"}
+_BROAD_MOM_TAGS = ["momlife", "momof2", "momof3", "momsoftiktok", "sahmlife", "girlmom", "boymom", "runningmom", "crossfitmom", "ftm", "newmom", "momover40"]
+_core = [t for t in HASHTAGS if t not in _OFFTOPIC_TAGS and t not in _BROAD_MOM_TAGS]
+HASHTAGS = list(dict.fromkeys(_core + [t for t in _BROAD_MOM_TAGS if t in HASHTAGS]))
