@@ -315,3 +315,8 @@ PRIORITY_USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + [
     "women's sexual health", "womens sexual health", "strength training", "strength trainer", "physical therapist", "DPT",
 ]))
 USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))
+
+YULIA_FIRST_QUERIES = ["pelvic floor", "pelvic floor trainer", "pelvic floor coach", "pelvic floor education", "pelvic floor educator",
+                       "pelvic floor PT", "pelvic floor physical therapist", "pelvic floor expert", "pelvic floor physio", "pelvic health",
+                       "nurse", "strength training", "strength trainer", "postpartum trainer", "somatic yoga", "women's sexual health", "womens sexual health"]
+QUERY_PARALLEL = 3          # account-search queries running side by side (plan has ~1.1M requests, a run used only ~3K of its ~14K share)

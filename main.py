@@ -3,7 +3,7 @@
   python main.py send    # 08:00 Warsaw: send queued emails + due follow-ups, log to Creators
   python main.py report  # 09:00 Warsaw: email report to yulia@
 Env DRY_RUN=1 -> emails go to Gmail drafts instead of being sent."""
-import os, signal, re, sys, time, random, datetime, json, traceback
+import threading, os, signal, re, sys, time, random, datetime, json, traceback
 from concurrent.futures import ThreadPoolExecutor
 THREADS = int(os.environ.get('THREADS') or 16)
 import config as C, tiktok, filters, crm, writer, gmail, pinger, card
@@ -155,79 +155,84 @@ def find(target=None):
             print(f"PASS @{h} {p['followers']} med {int(med)} via video '{q}'", flush=True)
 
     try:
-        # ---- Phase 0: VIDEO search (authors of videos that currently get views) ----
-        vq = C.VIDEO_QUERIES[:]
-        random.shuffle(vq)
-        def _fetch(job):
-            q_, pg_ = job
-            try:
-                return tiktok.search_videos(q_, offset=pg_ * 30)
-            except RuntimeError:
-                raise
-            except Exception as e:
-                print("  video search error", e, flush=True); return None
-        jobs = [(q, page) for page in range(5) for q in vq]
-        for i in range(0, len(jobs), 4):
-            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
-                break
-            batch = jobs[i:i + 4]
-            with ThreadPoolExecutor(max_workers=4) as sp:
-                fetched = list(sp.map(_fetch, batch))
-            for (q, page), users_ in zip(batch, fetched):
-                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
-                    break
-                if users_ is None:
-                    continue
-                _video(q, page, users_)
-
         # ---- Phase 1: account search (1 request = ~20 profiles with followers + bio) ----
         _pri = [q for q in C.USER_QUERIES if q in getattr(C, "PRIORITY_USER_QUERIES", ())]
         _rest = [q for q in C.USER_QUERIES if q not in _pri]
-        random.shuffle(_pri); random.shuffle(_rest)
+        # Yulia's own tags/queries first and in her order (no shuffle); the other priority queries shuffled after them
+        _y = [q for q in getattr(C, "YULIA_FIRST_QUERIES", []) if q in _pri]
+        _pri = _y + [q for q in _pri if q not in _y]
+        _rp = [q for q in _pri if q not in _y]; random.shuffle(_rp); _pri = _y + _rp
+        random.shuffle(_rest)
         uq = _pri + _rest   # priority (professionals / niche experts) first, then the rest
-        for q in uq:
+        _lock = threading.Lock()
+        _PRI = set(getattr(C, "PRIORITY_USER_QUERIES", ()))
+
+        def _run_uq(q):
+            """One account-search query: pages are fetched in chunks of 10 and every chunk is checked at once (results appear early);
+            several queries run side by side (C.QUERY_PARALLEL)."""
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
-                break
+                return
             print(f"search '{q}': found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
-            users = []
-            _cur = 0
-            for _pg in range(getattr(C, "PRIORITY_PAGES", 1) if q in getattr(C, "PRIORITY_USER_QUERIES", ()) else getattr(C, "USER_QUERY_PAGES", 1)):
-                try:
-                    _u, _more, _nxt = tiktok.search_users(q, offset=_cur)
-                except RuntimeError:
-                    raise
-                except Exception as e:
-                    print("  search error", e, flush=True); break
-                users += _u
-                if not _more or not _u:
-                    break
-                _cur = _nxt if isinstance(_nxt, int) and _nxt > _cur else _cur + 20
-            print(f"  '{q}': {_pg + 1} pages, {len(users)} accounts", flush=True)
-            fresh = []
-            for p in users:
-                h = p["handle"]
-                if h in seen or h in handles or h in seen_before:
-                    continue
-                seen.add(h); fresh.append(p)
-            with ThreadPoolExecutor(max_workers=THREADS) as pool:
-                results = list(pool.map(check, fresh))
-            for p, good, why, med, vids in results:
-                h = p["handle"]
-                if not good:
-                    k = why.split(" ")[0]
-                    reasons[k] = reasons.get(k, 0) + 1
-                    rejected.append([h, str(datetime.date.today()), why])
-                    continue
-                if len(ok) >= target:
-                    break
-                p["median"], p["tag"] = med, "search:" + q
-                p["paid"] = filters.paid_partnerships(vids)
-                try:
-                    p["subject"], p["body"] = writer.first_email(p, vids)
-                except Exception as e:
-                    print("  email writing failed, skip", h, e, flush=True); continue
-                _keep(p); emails.add(p["email"])
-                print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
+            pages = getattr(C, "PRIORITY_PAGES", 1) if q in _PRI else getattr(C, "USER_QUERY_PAGES", 1)
+            _cur, _pg, total = 0, 0, 0
+            while _pg < pages:
+                users = []
+                for _ in range(10):
+                    if _pg >= pages:
+                        break
+                    try:
+                        _u, _more, _nxt = tiktok.search_users(q, offset=_cur)
+                    except RuntimeError:
+                        raise
+                    except Exception as e:
+                        print("  search error", e, flush=True); _more = False; _u = []
+                    _pg += 1
+                    users += _u
+                    if not _more or not _u:
+                        _pg = pages; break
+                    _cur = _nxt if isinstance(_nxt, int) and _nxt > _cur else _cur + 20
+                total += len(users)
+                with _lock:
+                    fresh = []
+                    for p in users:
+                        h = p["handle"]
+                        if h in seen or h in handles or h in seen_before:
+                            continue
+                        seen.add(h); fresh.append(p)
+                if fresh:
+                    with ThreadPoolExecutor(max_workers=THREADS) as pool:
+                        results = list(pool.map(check, fresh))
+                    for p, good, why, med, vids in results:
+                        h = p["handle"]
+                        if not good:
+                            k = why.split(" ")[0]
+                            with _lock:
+                                reasons[k] = reasons.get(k, 0) + 1
+                                rejected.append([h, str(datetime.date.today()), why])
+                            continue
+                        if len(ok) >= target:
+                            return
+                        with _lock:
+                            if p["email"] in emails:
+                                continue
+                            emails.add(p["email"])
+                        p["median"], p["tag"] = med, "search:" + q
+                        p["paid"] = filters.paid_partnerships(vids)
+                        try:
+                            p["subject"], p["body"] = writer.first_email(p, vids)
+                        except Exception as e:
+                            print("  email writing failed, skip", h, e, flush=True); continue
+                        with _lock:
+                            _keep(p)
+                        print(f"PASS @{h} {p['followers']} med {int(med)} via '{q}'", flush=True)
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                    return
+            print(f"  '{q}': {_pg} pages, {total} accounts", flush=True)
+
+        with ThreadPoolExecutor(max_workers=getattr(C, "QUERY_PARALLEL", 3)) as _qp:
+            _futs = [_qp.submit(_run_uq, q) for q in uq]
+            for _f in _futs:
+                _f.result()   # a RuntimeError (deadline / plan used up) stops the search as before
 
         # ---- Phase 2: hashtags (only if still short) ----
         rounds = 0
@@ -235,9 +240,10 @@ def find(target=None):
             rounds += 1
             # 1) best tags first; 2) tags with 0 passes after 1500 requests are skipped,
             #    except a 10% exploration slot so new/forgotten tags still get a chance
-            ranked = sorted(C.HASHTAGS, key=lambda t: -_yield(stats[t]))
+            _yt = [t for t in getattr(C, "YULIA_PRIORITY_HASHTAGS", []) if t in stats]
+            ranked = _yt + sorted([t for t in C.HASHTAGS if t not in _yt], key=lambda t: -_yield(stats[t]))   # her tags first, in her order
             dead = [t for t in ranked if stats[t]["passes"] == 0 and stats[t]["requests"] > 1500]
-            live = [t for t in ranked if t not in dead]
+            live = [t for t in ranked if t not in dead or t in _yt]
             explore = random.sample(dead, k=min(len(dead), max(1, len(live) // 10))) if dead else []
             for tag in live + explore:
                 if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
@@ -246,7 +252,7 @@ def find(target=None):
                 c0 = tiktok.CALLS
                 print(f"#{tag} round {rounds}: found so far {len(ok)}, calls {tiktok.CALLS}", flush=True)
                 try:
-                    authors = tiktok.authors_for_hashtag(tag, pages=rounds * 2)
+                    authors = tiktok.authors_for_hashtag(tag, pages=max(rounds * 2, 8) if tag in _yt else rounds * 2)
                 except RuntimeError:
                     raise
                 except Exception:
@@ -294,6 +300,31 @@ def find(target=None):
                     except Exception:
                         reasons["error"] = reasons.get("error", 0) + 1
                 st["requests"] += tiktok.CALLS - c0
+        # ---- Phase 0b: VIDEO search (generic, now AFTER Yulia's tags/queries; used to run first and eat the whole 5-hour window) ----
+        vq = C.VIDEO_QUERIES[:]
+        random.shuffle(vq)
+        def _fetch(job):
+            q_, pg_ = job
+            try:
+                return tiktok.search_videos(q_, offset=pg_ * 30)
+            except RuntimeError:
+                raise
+            except Exception as e:
+                print("  video search error", e, flush=True); return None
+        jobs = [(q, page) for page in range(5) for q in vq]
+        for i in range(0, len(jobs), 4):
+            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                break
+            batch = jobs[i:i + 4]
+            with ThreadPoolExecutor(max_workers=4) as sp:
+                fetched = list(sp.map(_fetch, batch))
+            for (q, page), users_ in zip(batch, fetched):
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                    break
+                if users_ is None:
+                    continue
+                _video(q, page, users_)
+
         # ---- Phase 3: still short -> Claude invents new relevant search phrases, repeat until 60 or deadline ----
         used = set(C.VIDEO_QUERIES)
         rounds = 0
