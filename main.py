@@ -45,7 +45,8 @@ def minetags():
         tags = {t.lower() for v in vids for t in _re.findall(r"#([A-Za-z][A-Za-z0-9_]{3,30})", v["desc"])}
         cnt.update(tags - _GENERIC_TAGS); who += 1
     known = set(C.HASHTAGS)
-    mined = [t for t, n in cnt.most_common(120) if n >= 2 and t not in known][:40]
+    rel = _re.compile(r"pelvi|postpartum|prenatal|pregnan|trimester|birth|labor|doula|midwi|nurs|newborn|firsttime|fourthtri|breastf|lactat|menopaus|hormone|cycle|pcos|endo|core|diastasis|pilates|strength|somatic|breath|women|mama|motherhood|kegel|incontin|prolapse|intimacy|sexual", _re.I)
+    mined = [t for t, n in cnt.most_common(300) if n >= 2 and t not in known and rel.search(t)][:40]   # only on-topic tags (first run gave christmas, skincare, haul...)
     crm.set_flag("mined_tags", mined)
     print(f"minetags: {who} creators read, {len(mined)} new tags: {mined}", flush=True)
 
