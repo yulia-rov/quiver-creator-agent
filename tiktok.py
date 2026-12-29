@@ -221,6 +221,23 @@ def search_users(keyword, offset=0):
     return out, bool(d.get("has_more")), d.get("cursor", offset + 20)
 
 
+def followings(uid, offset=0, count=30):
+    """Accounts that a creator follows (niche creators follow other niche creators). 1 request -> up to 30 stubs WITH followers + bio."""
+    d = _get(f"/v1/user/{uid}/followings", count=count, offset=offset)
+    out = []
+    for it in d.get("followings") or []:
+        u = it.get("user") or it
+        h = (u.get("unique_id") or "").lower()
+        if not h:
+            continue
+        bio = u.get("signature") or ""
+        em = EMAIL_RE.findall(bio)
+        out.append({"handle": h, "uid": u.get("uid"), "name": u.get("nickname") or h,
+                    "followers": u.get("follower_count") or 0, "region": u.get("region") or "",
+                    "bio": bio, "email": em[0].strip(".").lower() if em else None})
+    return out, bool(d.get("has_more"))
+
+
 def search_videos(keyword, offset=0):
     """Authors of videos matching a keyword (TikTok video search) -> list of profile stubs."""
     d = _get(P_SEARCH_POSTS, keyword=keyword, count=30, offset=offset, region="US")

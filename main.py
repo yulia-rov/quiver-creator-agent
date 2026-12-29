@@ -234,6 +234,43 @@ def find(target=None):
             for _f in _futs:
                 _f.result()   # a RuntimeError (deadline / plan used up) stops the search as before
 
+
+        # ---- Phase 1b: follow graph. Niche creators follow other niche creators; 1 request = 30 accounts with bio + followers ----
+        def _graph_seed(sh):
+            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                return
+            try:
+                suid = tiktok.uid_for(sh)
+            except RuntimeError:
+                raise
+            except Exception:
+                return
+            if not suid:
+                return
+            off = 0
+            for _pg in range(4):
+                if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                    return
+                try:
+                    stubs, more = tiktok.followings(suid, offset=off)
+                except RuntimeError:
+                    raise
+                except Exception as e:
+                    print("  followings error", repr(e)[:100], flush=True); return
+                if not stubs:
+                    return
+                with _lock:
+                    _video("graph:@" + sh, _pg, users=stubs)
+                if not more:
+                    return
+                off += 30
+        _gs = sorted(handles)
+        random.shuffle(_gs)
+        for _sh in _gs[:int(os.environ.get("GRAPH_SEEDS", "150"))]:
+            if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
+                break
+            _graph_seed(_sh)
+
         # ---- Phase 2: hashtags (only if still short) ----
         rounds = 0
         while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 6:
