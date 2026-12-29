@@ -813,6 +813,13 @@ def _queued_count():
 def keep_full():
     """Non-stop search (Yulia, 28 Dec): keep the queue at QUEUE_TARGET ready emails so the 15:00 send always has 140.
     Started every few hours by cron-job.org; exits at once when the queue is full. Paces itself to the RapidAPI plan."""
+    try:   # once a week: refresh the tags learned from creators who answered (minetags)
+        _last = crm.get_flags().get("minetags_date", "")
+        if not _last or (datetime.date.today() - datetime.date.fromisoformat(_last)).days >= 7:
+            crm.set_flag("minetags_date", str(datetime.date.today()))   # mark first: a failure never loops
+            minetags()
+    except Exception:
+        traceback.print_exc()
     target = getattr(C, "QUEUE_TARGET", C.DAILY_SEND_LIMIT + 30)
     need = target - _queued_count()
     print(f"keepfull: queue has {_queued_count()} of {target}, needs {need}", flush=True)
