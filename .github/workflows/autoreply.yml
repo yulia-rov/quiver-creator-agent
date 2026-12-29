@@ -21,6 +21,7 @@ jobs:
           MAILBOX2_EMAIL: ${{ secrets.MAILBOX2_EMAIL || vars.MAILBOX2_EMAIL }}
           AILBOX2_APP_PASSWORD: ${{ secrets.AILBOX2_APP_PASSWORD }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          AUTO_REPLY: ${{ vars.AUTO_REPLY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
