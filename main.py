@@ -1337,6 +1337,25 @@ def auto_first_replies(max_per_run=15):
     print(f"auto_first_replies: looked at {seen} threads with fresh mail, sent {done}", flush=True)
 
 
+def probe2():
+    """Read-only: which Tokapi endpoints can expand from a niche creator to similar accounts (following / followers / related)?"""
+    seeds = [h for h in os.environ.get("PROBE_HANDLES", "pelvicfloorpt,thestrengthco").split(",") if h]
+    paths = ["/v1/user/{u}/followings", "/v1/user/{u}/following", "/v1/user/{u}/followers", "/v1/user/{u}/relation/followings",
+             "/v1/user/{u}/related", "/v1/user/{u}/suggested", "/v1/user/{u}/similar", "/v1/discover/user/{u}", "/v1/user/recommend/{u}"]
+    for h in seeds:
+        try:
+            uid = tiktok.uid_for(h)
+        except Exception as e:
+            print("PROBE2", h, "uid error", repr(e)[:100]); continue
+        for pth in paths:
+            try:
+                d = tiktok._get(pth.format(u=uid), count=30, offset=0)
+                keys = sorted(d.keys()) if isinstance(d, dict) else type(d).__name__
+                lst = next((d[k] for k in ("followings", "followers", "user_list", "users", "data") if isinstance(d, dict) and isinstance(d.get(k), list)), None)
+                print("PROBE2", h, pth, "OK keys:", ",".join(map(str, keys))[:160], "list_len:", None if lst is None else len(lst), "has_more:", d.get("has_more") if isinstance(d, dict) else None)
+            except Exception as e:
+                print("PROBE2", h, pth, "FAIL", repr(e)[:110])
+
 def probe():
     """Read-only: what contact fields does Tokapi return for profiles WITHOUT an email in the bio? (keys + bio link / instagram handle only)"""
     import json
@@ -1533,4 +1552,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "probe": probe, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "probe": probe, "probe2": probe2, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
