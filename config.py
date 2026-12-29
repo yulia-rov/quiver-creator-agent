@@ -271,3 +271,24 @@ USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + USER_QUERIES))   # pri
 QUEUE_TARGET = 170          # keepfull: keep this many ready emails in the queue (140 + buffer for pre-send removals)
 KEEPFULL_RUNS_PER_DAY = 4   # cron-job.org starts keepfull every 6 h
 DECLINES_LIVE = True        # 14:00 run handles clear declines (Yulia approved 28 Dec)
+
+
+# --- 29 Dec (Yulia, option B): new niches: wellness, moms, fitness 40+, menopause, birth workers. Searched right after the priority list ---
+NEW_NICHE_HASHTAGS = [
+    "wellnesscoach", "holisticwellness", "guthealthwomen", "selfcareroutine", "healthyhabits", "cleangirl",
+    "momof4", "mamaofboys", "workingmom", "momoftoddlers", "homeschoolmom", "stayathomemom",
+    "fit40", "40plusfitness", "agelessfitness", "gentlestrength", "walkingforweightloss", "over50wellness",
+    "hotflashes", "menopausecoach", "hormonebalance", "hrt", "menopausemom", "perimenopausecoach",
+    "doula", "midwife", "lactationconsultant", "birthcoach", "yogateacher", "barreinstructor",
+]
+HASHTAGS = list(dict.fromkeys(NEW_NICHE_HASHTAGS + HASHTAGS))
+
+NEW_NICHE_USER_QUERIES = [
+    "wellness coach", "holistic wellness", "gut health women", "self care routine", "healthy habits mom", "clean girl",
+    "mom of 4", "mama of boys", "working mom", "mom of toddlers", "homeschool mom", "stay at home mom wellness",
+    "fit over 40", "40 plus fitness", "ageless fitness", "gentle strength", "walking for weight loss", "50+ wellness",
+    "hot flashes", "menopause coach", "hormone balance women", "HRT", "menopause mom", "perimenopause coach",
+    "doula", "midwife", "lactation consultant", "birth coach", "yoga teacher women", "barre instructor",
+]
+# after the priority list, before the older queries
+USER_QUERIES = list(dict.fromkeys(PRIORITY_USER_QUERIES + NEW_NICHE_USER_QUERIES + USER_QUERIES))
