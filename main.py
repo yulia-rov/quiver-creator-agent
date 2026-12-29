@@ -230,7 +230,7 @@ def find(target=None):
             print(f"  '{q}': {_pg} pages, {total} accounts", flush=True)
 
         with ThreadPoolExecutor(max_workers=getattr(C, "QUERY_PARALLEL", 3)) as _qp:
-            _futs = [_qp.submit(_run_uq, q) for q in uq]
+            _futs = [_qp.submit(_run_uq, q) for q in ([] if getattr(C, "GRAPH_FIRST", False) else uq)]
             for _f in _futs:
                 _f.result()   # a RuntimeError (deadline / plan used up) stops the search as before
 
@@ -1589,4 +1589,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "probe": probe, "probe2": probe2, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "findgraph": _guard(lambda: (setattr(C, "GRAPH_FIRST", True), find())[1]), "probe": probe, "probe2": probe2, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
