@@ -211,7 +211,7 @@ FACTS you may use if she asks: Quiver is a pelvic floor exercises app for women;
 Language: English unless she wrote in another language, then reply in hers (translate the fixed sentence naturally).
 Creator: @{handle}. Her reply:
 {reply}
-Return only the email body."""
+Return only the middle text."""
 
 
 def her_name(reply, fallback, display=""):
@@ -265,14 +265,12 @@ FIXED_LINE = "It just helps us get to know you and your community a little bette
 
 AUTOREPLY_PROMPT = """You are Yulia, founder of Quiver (a pelvic floor exercises app for women; a tiny family company: me and my sister). A TikTok creator answered our first email and did NOT decline. Write the reply exactly the way Yulia writes: warm, simple, personal, a kind real person, never corporate and never "AI style".
 
-Here are real replies Yulia sent to other creators. Copy their tone, length and structure:
+Here are examples of complete emails Yulia sends (the greeting, the screenshot question and the closing line in them are added automatically, you write only what is between the greeting and the screenshot question). Copy their tone and warmth:
 {examples}
 
 RULES
-1. Start with "Hi {first}," then one or two genuine sentences reacting to what SHE actually wrote (her story, her words, her situation). Answer every question she asked in one or two plain sentences, using only the FACTS below.
-2. Then ask exactly: "{shot}"
-3. Then end with exactly this sentence: "{fixed}"
-4. No signature (it is added automatically). 45-110 words in total.
+1. Write ONLY the middle of the email: one or two genuine sentences reacting to what SHE actually wrote (her story, her words, her situation), then answer every question she asked in one or two plain sentences, using only the FACTS below. Do NOT write a greeting, do NOT ask for any screenshot, do NOT write a closing line and no signature: the greeting, the screenshot question and the closing line are added automatically after your text.
+2. 25-80 words.
 5. NEVER write any price, number, currency, "rate", "budget", "payment", "offer" or "package", even if she named one. If she shared a price, just thank her warmly for being open and flexible, without repeating or accepting any number.
 6. If she asks about usage rights, ads, reposting, exclusivity or contracts: answer only with what the deliverable is: one organic TikTok on her own page, in her own words, nothing else expected from her. Do not mention rights at all.
 7. Forbidden stock phrases: "We really appreciate you sharing", "I appreciate you taking the time", "we're thrilled", "excited to explore", "valued member", "truly value". At most one exclamation mark. Emoji: only the yellow heart at the very end.
@@ -338,11 +336,14 @@ def autoreply(handle, first, reply, display=""):
         msg = client.messages.create(model=MODEL, max_tokens=1200, messages=[{"role": "user",
               "content": AUTOREPLY_PROMPT.format(examples=ex, first=first, shot=SCREENSHOT_LINE, fixed=FIXED_LINE, handle=handle, reply=reply[:2500])}])
         try:
-            body = _txt(msg).strip()
+            mid = _txt(msg).strip()
         except StopIteration:
             continue
-        if not body:
+        mid = re.sub(r"^\s*Hi [^\n]*,\s*", "", mid)                       # model added a greeting anyway
+        mid = mid.replace(SCREENSHOT_LINE, "").replace(FIXED_LINE, "").strip()
+        if not mid:
             continue
+        body = f"Hi {first},\n\n{mid}\n\n{SCREENSHOT_LINE}\n\n{FIXED_LINE}"
         why = check_autoreply(body, first, reply)
         if not why:
             return body, ""
