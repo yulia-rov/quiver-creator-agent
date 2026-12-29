@@ -100,6 +100,16 @@ def creators_row(handle):
     return (ws, col.index(h) + 1) if h in col else (ws, None)
 
 
+def set_price(handle, price):
+    """Her price (column M of Creators), only if the cell is still empty or says 'Not given'."""
+    ws, row = creators_row(handle)
+    if not row or not price:
+        return
+    cur = (ws.acell(f"M{row}").value or "").strip()
+    if not cur or cur.lower().startswith("not given"):
+        ws.update(f"M{row}", [[price]])
+
+
 def update_creator(handle, status=None, reminder=None, note=None):
     """Update status (J), reminder date (L) and append to notes (N) for one creator."""
     ws, row = creators_row(handle)

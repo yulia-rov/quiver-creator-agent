@@ -1,6 +1,6 @@
 """Builds the first email. The template is fixed (Yulia approved it);
 the model only writes the first name and ONE compliment sentence about a real video."""
-import os, json, anthropic
+import os, re, json, anthropic
 
 
 def _txt(m):
@@ -240,3 +240,121 @@ def screenshot_reply(handle, first, reply, display=""):
         except StopIteration:
             pass
     raise RuntimeError("empty draft from the model")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Automatic first reply (the agent answers a creator's first non-decline reply itself and asks for the audience screenshot).
+# Style comes from the generic samples in _STYLE below.
+import json as _json
+
+# Style samples: generic and anonymous on purpose (the repository is public, so no real creators, names or prices here).
+_STYLE = [
+    {"her": "Hi! This sounds really interesting, I had a baby a few months ago so this is very relevant to me. What would the collaboration look like?",
+     "ours": "Hi [name],\n\nCongratulations on your little one, and thank you so much for the kind words! It would be one short TikTok on your own page, in your own words and style, whatever feels natural to you. No script, and about 20 minutes of filming, we also send a short demo clip and free Premium so you can try everything first.\n\nCould you please share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?\n\nIt just helps us get to know you and your community a little better 💛"},
+    {"her": "Thanks for reaching out. I'd be open to it, is this paid? My usual rate is [a number] per video.",
+     "ours": "Hi [name],\n\nThank you for being so open with us, it really helps! We are a tiny family company, just my sister and me, so we like to get to know each creator first and find something that feels fair for both sides.\n\nCould you please share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?\n\nIt just helps us get to know you and your community a little better 💛"},
+    {"her": "Do I need to follow a script? And how long should the video be?",
+     "ours": "Hi [name],\n\nThanks for asking! No script at all, you tell it your way, a short video of about 20 minutes of filming at most, and we send a demo clip you can use if you like. Your voice is the reason we wrote to you.\n\nCould you please share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?\n\nIt just helps us get to know you and your community a little better 💛"},
+]
+
+def _examples():
+    return _STYLE
+
+SCREENSHOT_LINE = "Could you please share a screenshot of your audience (TikTok Analytics -> Viewers: age, gender and top countries)?"
+FIXED_LINE = "It just helps us get to know you and your community a little better 💛"
+
+AUTOREPLY_PROMPT = """You are Yulia, founder of Quiver (a pelvic floor exercises app for women; a tiny family company: me and my sister). A TikTok creator answered our first email and did NOT decline. Write the reply exactly the way Yulia writes: warm, simple, personal, a kind real person, never corporate and never "AI style".
+
+Here are real replies Yulia sent to other creators. Copy their tone, length and structure:
+{examples}
+
+RULES
+1. Start with "Hi {first}," then one or two genuine sentences reacting to what SHE actually wrote (her story, her words, her situation). Answer every question she asked in one or two plain sentences, using only the FACTS below.
+2. Then ask exactly: "{shot}"
+3. Then end with exactly this sentence: "{fixed}"
+4. No signature (it is added automatically). 45-110 words in total.
+5. NEVER write any price, number, currency, "rate", "budget", "payment", "offer" or "package", even if she named one. If she shared a price, just thank her warmly for being open and flexible, without repeating or accepting any number.
+6. If she asks about usage rights, ads, reposting, exclusivity or contracts: answer only with what the deliverable is: one organic TikTok on her own page, in her own words, nothing else expected from her. Do not mention rights at all.
+7. Forbidden stock phrases: "We really appreciate you sharing", "I appreciate you taking the time", "we're thrilled", "excited to explore", "valued member", "truly value". At most one exclamation mark. Emoji: only the yellow heart at the very end.
+8. Reply in English.
+FACTS you may use: Quiver is a pelvic floor exercises app for women (short daily personalized plans); it is just my sister and me; free unlimited Premium for creators; one short organic TikTok on her own page, in her own words and style; about 20 minutes of filming; we send a short demo clip; no script; no draft approval; our goal is to raise awareness of why pelvic floor health matters for women and to make this information and these exercises easier to access for many more women. Nothing else (no dates, no health claims).
+
+Creator: @{handle}
+Her reply:
+{reply}
+
+Return only the email body."""
+
+AUTOREPLY_JUDGE = """You check an email that is about to be sent automatically from Yulia (founder of a small app, Quiver) to a TikTok creator.
+The creator wrote:
+{reply}
+
+The email we will send:
+{body}
+
+Answer FAIL: <short reason> if ANY of these is true, otherwise answer OK.
+- it ignores or wrongly answers a question the creator asked
+- it names or accepts a price, rate, amount of money or package
+- it promises something not in this list: free Premium, one organic TikTok, about 20 minutes of filming, demo clip, no script, no draft approval
+- it sounds like a stock corporate/AI email, is rude, pushy, or odd
+- it does not react to what she actually wrote
+Answer with one line only."""
+
+_BAD = re.compile(r"[$£€]\s?\d|\d\s?(usd|eur|gbp|cad)\b|\brates?\b|\bprices?\b|\bbudget|\bpayments?\b|\bpay(ing)?\b|\boffer|\bpackage|usage|rights|spark|exclusiv|licens|contract|"
+                  r"really appreciate you sharing|taking the time|thrilled|excited to explore|valued member|truly value", re.I)
+
+def check_autoreply(body, first, reply):
+    """'' if the text may be sent automatically, otherwise the reason."""
+    if not body.startswith(f"Hi {first},"):
+        return "greeting"
+    if SCREENSHOT_LINE not in body:
+        return "screenshot question missing"
+    if not body.rstrip().endswith(FIXED_LINE):
+        return "closing sentence missing"
+    w = len(body.split())
+    if w < 30 or w > 150:
+        return f"length {w} words"
+    m = _BAD.search(body.replace(SCREENSHOT_LINE, ""))
+    if m:
+        return "forbidden word: " + m.group(0)
+    if body.count("!") > 2:
+        return "too many exclamation marks"
+    try:
+        j = client.messages.create(model=MODEL, max_tokens=120, messages=[{"role": "user",
+              "content": AUTOREPLY_JUDGE.format(reply=reply[:2000], body=body)}])
+        t = _txt(j).strip()
+        if not t.upper().startswith("OK"):
+            return "judge: " + t[:160]
+    except Exception as e:
+        return "judge error: " + str(e)[:80]
+    return ""
+
+def autoreply(handle, first, reply, display=""):
+    """Returns (body, problem). problem == '' -> safe to send automatically."""
+    first = her_name(reply, first, display)
+    ex = "\n\n".join(f"--- Her message:\n{e['her']}\n--- Yulia's reply:\n{e['ours']}" for e in _examples())
+    body, why = "", "empty"
+    for _try in range(3):
+        msg = client.messages.create(model=MODEL, max_tokens=1200, messages=[{"role": "user",
+              "content": AUTOREPLY_PROMPT.format(examples=ex, first=first, shot=SCREENSHOT_LINE, fixed=FIXED_LINE, handle=handle, reply=reply[:2500])}])
+        try:
+            body = _txt(msg).strip()
+        except StopIteration:
+            continue
+        if not body:
+            continue
+        why = check_autoreply(body, first, reply)
+        if not why:
+            return body, ""
+    return body, why or "empty"
+
+def extract_price(reply):
+    """Her price as a short string ('$300/video, $800/3 videos') or ''."""
+    try:
+        m = client.messages.create(model=MODEL, max_tokens=80, messages=[{"role": "user", "content":
+            "Below is a creator's email. If she names a price for her videos, answer with ONLY a short summary such as '$300/video, $800/3 videos' "
+            "(keep her currency). If she names no price, answer NONE.\n\n" + reply[:2500]}])
+        t = _txt(m).strip().splitlines()[0].strip() if _txt(m).strip() else ""
+        return "" if (not t or t.upper().startswith("NONE")) else t[:120]
+    except Exception:
+        return ""

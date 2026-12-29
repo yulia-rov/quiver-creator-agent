@@ -256,6 +256,25 @@ def bounces_since(hours=24, box=None):
             pass
     return n
 
+def inbound_thread_ids(box=1, days=3):
+    """Thread ids that had any mail in the inbox in the last N days (cheap pre-filter for the 10-minute reply check)."""
+    out = set()
+    if box == 2:
+        c = _all_mail()
+        for u in _gm_raw(c, f"in:inbox newer_than:{days}d"):
+            t = _thrid_of(c, u)
+            if t:
+                out.add(t)
+        return out
+    s = _svc().users()
+    tok = None
+    while True:
+        r = s.threads().list(userId="me", q=f"in:inbox newer_than:{days}d", maxResults=100, pageToken=tok).execute()
+        out |= {t["id"] for t in r.get("threads", [])}
+        tok = r.get("nextPageToken")
+        if not tok:
+            return out
+
 def replies(thread_ids, box=1):
     """Return {thread_id: last reply snippet} for threads where the creator answered."""
     out = {}
@@ -372,7 +391,8 @@ def thread_state(thread_id, box=1):
             froms.append("me" if mine else "them")
     creator = "them" in froms
     yulia_after = creator and froms[-1] == "me" and froms.index("them") < len(froms) - 1
-    return {"creator_replied": creator, "yulia_replied_after": yulia_after, "n": len(froms)}
+    me_after = creator and "me" in froms[froms.index("them") + 1:]   # we already wrote after her first reply (manual or agent) -> not a FIRST reply any more
+    return {"creator_replied": creator, "yulia_replied_after": yulia_after, "n": len(froms), "me_after_first_reply": bool(me_after)}
 
 def find_sent_thread(to, subject, box=1):
     """Thread id of our sent email to this address (used when the id was not saved)."""

@@ -1154,6 +1154,96 @@ def first_reply_drafts(dry=False):
             traceback.print_exc()
     return out
 
+
+_GUARD_RE = re.compile(r"\b(contract|lawyer|legal|attorney|exclusiv\w*|nda|invoice|my manager|management|talent|agency|agencia|scam|report you|sue)\b", re.I)
+_NONEN_RE = re.compile(r"\b(hola|gracias|obrigad[oa]|ol[aá]|danke|bitte|merci|bonjour|ciao|grazie|dzi[eę]kuj[eę]|cze[sś][cć]|привет|спасибо)\b", re.I)
+
+
+def auto_first_replies(max_per_run=15):
+    """Runs every ~10 minutes. A creator's FIRST reply that is not a decline (interest / question / price / yes):
+    the agent answers it itself in Yulia's tone (style samples in writer._STYLE), asks for the audience screenshot, saves her price,
+    sets CRM 'In talk' and the queue row to 'auto replied'. Anything risky (contract/legal/agency, other language, low confidence, failed
+    self-check) becomes a DRAFT, the CRM row is highlighted orange and its note starts with 'NEEDS YULIA'. Switch off: Agent stats flag auto_first_reply = 0."""
+    flags = crm.get_flags()
+    if str(flags.get("auto_first_reply", "1")) == "0":
+        print("auto_first_replies: switched off by flag", flush=True); return
+    ws = crm.queue_ws()
+    rows = ws.get_all_values()
+    cutoff = str(datetime.date.today() - datetime.timedelta(days=21))
+    cands = [(n + 1, r) for n, r in enumerate(rows)
+             if n and len(r) >= 12 and r[9] in ("sent", "followed up") and r[11].strip() and r[0] >= cutoff]
+    boxes = (1, 2) if gmail.box2_enabled() else (1,)
+    inbound = {}
+    for b in boxes:
+        try:
+            inbound[b] = gmail.inbound_thread_ids(b, days=3)
+        except Exception:
+            traceback.print_exc(); inbound[b] = None
+    done = 0
+    for n, r in cands:
+        if done >= max_per_run:
+            break
+        box, tid, handle = _box_of(r), r[11].strip(), r[1]
+        if box not in boxes or inbound.get(box) is None or tid not in inbound[box]:
+            continue
+        try:
+            st = gmail.thread_state(tid, box=box)
+            if not st["creator_replied"] or st["yulia_replied_after"] or st.get("me_after_first_reply"):
+                continue   # only her FIRST reply: if we (Yulia or the agent) already wrote after it, never again
+            txt = gmail.last_reply_text(tid, box=box)
+            if _STOP_RE.search(txt):
+                continue
+            info = classify(txt)
+            if info["kind"] not in ("YES", "PRICE", "INTEREST", "QUESTION") or info["agency_like"]:
+                continue   # declines / agencies / unclear are handled by their own steps
+            risky = []
+            if _GUARD_RE.search(txt): risky.append("contract/legal/agency words")
+            if _NONEN_RE.search(txt) or sum(ch.isalpha() and ord(ch) > 0x24F for ch in txt) > 8: risky.append("not English")
+            if info["conf"] < 0.8: risky.append(f"low confidence {info['conf']:.2f}")
+            body, problem = writer.autoreply(handle, _first(r), txt, gmail.last_creator_name(tid, box))
+            if problem: risky.append("self-check: " + problem)
+            price = writer.extract_price(txt)
+            subj = r[7]
+            today = datetime.date.today()
+            if risky or DRY or not body:
+                if body:
+                    gmail.draft_reply(tid, r[3], subj, body, box=box)
+                ws.update(f"J{n}", [["reply drafted"]])
+                crm.update_creator(handle, status="In talk", note=f"{today}: NEEDS YULIA ({'; '.join(risky) or 'dry run'}), draft in Gmail")
+                try: crm.highlight_creator(handle, rgb=(1.0, 0.85, 0.5))
+                except Exception: traceback.print_exc()
+                if price: crm.set_price(handle, price)
+                print("auto_first_replies: DRAFT", handle, risky, flush=True)
+                continue
+            ws.update(f"J{n}", [["auto replied"]])   # mark BEFORE sending: never twice
+            try:
+                gmail.send_followup(tid, r[3], "Re: " + subj if not subj.startswith("Re:") else subj, body, box=box)
+            except Exception:
+                traceback.print_exc()
+                ws.update(f"J{n}", [[r[9]]])
+                continue
+            done += 1
+            note = f"{today}: replied ({info['kind']}); agent answered and asked for the audience screenshot"
+            for _try in range(3):
+                try:
+                    crm.update_creator(handle, status="In talk", note=note)
+                    if price: crm.set_price(handle, price)
+                    break
+                except Exception:
+                    traceback.print_exc(); time.sleep(5)
+            print("auto_first_replies: SENT", handle, info["kind"], flush=True)
+            time.sleep(random.uniform(15, 45))
+        except Exception:
+            traceback.print_exc()
+    print("auto_first_replies: sent", done, flush=True)
+
+
+def autoreply_step():
+    try:
+        auto_first_replies()
+    except Exception:
+        traceback.print_exc()   # quiet: runs every 10 minutes, no e-mail on a failed run
+
 def first_reply_drafts_dry():
     first_reply_drafts(dry=True)
 
@@ -1317,4 +1407,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
