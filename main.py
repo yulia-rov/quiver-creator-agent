@@ -1350,6 +1350,11 @@ def probe():
             pick = {k: u.get(k) for k in ("bio_url", "bio_link", "ins_id", "twitter_id", "youtube_channel_id", "bio_email", "category", "commerce_user_info", "is_business_account", "profile_tab_type", "show_contact") if k in u}
             print("PROBE", h, "keys:", ",".join(keys)[:700])
             print("PROBE", h, "pick:", json.dumps(pick, ensure_ascii=False)[:500])
+            try:
+                pp = tiktok.profile(h, uid=uid)
+                print("PROBE", h, "profile emails:", pp.get("emails") or pp.get("email"), "from_link:", pp.get("email_from_link"), "bio_url:", (pp.get("bio_url") or "")[:80])
+            except Exception as e2:
+                print("PROBE", h, "profile error", repr(e2)[:150])
             print("PROBE", h, "bio:", (u.get("signature") or "")[:160].replace("\n", " / "))
         except Exception as e:
             print("PROBE", h, "error", repr(e)[:200])

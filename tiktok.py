@@ -93,12 +93,54 @@ def uid_for(handle):
     return _get(P_USERNAME.format(u=handle)).get("uid")
 
 
+_LINK_CACHE = {}
+_JUNK_MAIL = re.compile(r"(\.(png|jpe?g|gif|webp|svg|css|js)$)|sentry|wixpress|example\.|@2x|noreply|no-reply|linktr\.ee|beacons\.ai|domain\.com|yourname|email@|name@|user@", re.I)
+
+def emails_from_link(url):
+    """Email from the creator's link-in-bio page (Linktree, Beacons, Stan, Carrd...). Read-only GET; only plain text is parsed, nothing is executed."""
+    import urllib.parse, ipaddress, socket, html as _html
+    if not url or url in _LINK_CACHE:
+        return _LINK_CACHE.get(url)
+    _LINK_CACHE[url] = None
+    try:
+        p = urllib.parse.urlparse(url)
+        if p.scheme not in ("http", "https") or not p.hostname or "." not in p.hostname:
+            return None
+        try:
+            if any(ipaddress.ip_address(a[4][0]).is_private for a in socket.getaddrinfo(p.hostname, None)):
+                return None
+        except Exception:
+            return None
+        r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (compatible; QuiverBot/1.0)"}, stream=True)
+        raw = b""
+        for chunk in r.iter_content(65536):
+            raw += chunk
+            if len(raw) > 400_000:
+                break
+        txt = _html.unescape(raw.decode("utf-8", "ignore"))
+        txt = urllib.parse.unquote(txt)
+        cand = re.findall(r"mailto:\s*([^\"'<>?\s]+)", txt, re.I) + EMAIL_RE.findall(txt)
+        for c in cand:
+            c = c.strip(".,;:)").lower()
+            if EMAIL_RE.fullmatch(c) and not _JUNK_MAIL.search(c):
+                _LINK_CACHE[url] = c
+                return c
+    except Exception:
+        return None
+    return None
+
+
 def profile(handle, uid=None):
     uid = uid or uid_for(handle)
     d = _get(P_USER.format(u=uid), region="US")
     u = d.get("user") or d.get("data", {}).get("user") or {}
     bio = u.get("signature") or ""
     emails = EMAIL_RE.findall(bio) or ([u["bio_email"]] if u.get("bio_email") else [])
+    link_mail = None
+    if not emails and u.get("bio_url"):
+        link_mail = emails_from_link(u.get("bio_url"))
+        if link_mail:
+            emails = [link_mail]
     return {
         "handle": handle,
         "uid": u.get("uid") or u.get("id") or uid,
@@ -110,6 +152,8 @@ def profile(handle, uid=None):
         "bio": bio,
         "email": emails[0].strip(".").lower() if emails else None,
         "verified": bool(u.get("verification_type")),
+        "bio_url": u.get("bio_url") or "",
+        "email_from_link": bool(link_mail),
     }
 
 
