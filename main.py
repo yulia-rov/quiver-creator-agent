@@ -330,7 +330,7 @@ def find(target=None):
         rounds = 0
         while len(ok) < target and tiktok.CALLS < MAX_CALLS and rounds < 20:
             rounds += 1
-            new_q = [q for q in writer.more_queries(sorted(used)) if q not in used]
+            new_q = [q for q in writer.more_queries(sorted(used)) if q not in used and C.ON_TOPIC_RE.search(q)]   # off-topic inventions (skin care, organizing) are dropped
             if not new_q:
                 break
             used.update(new_q)

@@ -320,3 +320,10 @@ YULIA_FIRST_QUERIES = ["pelvic floor", "pelvic floor trainer", "pelvic floor coa
                        "pelvic floor PT", "pelvic floor physical therapist", "pelvic floor expert", "pelvic floor physio", "pelvic health",
                        "nurse", "strength training", "strength trainer", "postpartum trainer", "somatic yoga", "women's sexual health", "womens sexual health"]
 QUERY_PARALLEL = 3          # account-search queries running side by side (plan has ~1.1M requests, a run used only ~3K of its ~14K share)
+
+# --- 29 Dec (Yulia): generic lifestyle searches (skin care routine, organizing, haul...) are NOT about Quiver -> video search keeps only on-topic phrases ---
+import re as _re_cfg
+ON_TOPIC_RE = _re_cfg.compile(r"pelvi|postpartum|post partum|diastasis|kegel|bladder|incontinen|leak|prolapse|c section|csection|birth|pregnan|trimester|prenatal|labor|menopaus|hot flash|hormone|libido|intimacy|sex|core|pilates|somatic|women'?s health|womens health|women health|gynecolog|ob gyn|obgyn|nurse|mummy|ab separation|hip mobility|glute|low impact|strength|fourth trimester|4th trimester|newborn|breastfe|pumping|vbac|mom bod|mom pooch|mom tummy|tummy|physio|physical therapy|vaginal|vaginism|endometriosis|pcos|thyroid|cycle", _re_cfg.I)
+_before = len(VIDEO_QUERIES)
+VIDEO_QUERIES = [q for q in VIDEO_QUERIES if ON_TOPIC_RE.search(q)]
+print(f"config: VIDEO_QUERIES {_before} -> {len(VIDEO_QUERIES)} on-topic") if __import__('os').environ.get('SHOW_CFG') else None
