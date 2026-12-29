@@ -1221,7 +1221,15 @@ def auto_first_replies(max_per_run=15):
             if _GUARD_RE.search(txt): risky.append("contract/legal/agency words")
             if _NONEN_RE.search(txt) or sum(ch.isalpha() and ord(ch) > 0x24F for ch in txt) > 8: risky.append("not English")
             if info["conf"] < 0.8: risky.append(f"low confidence {info['conf']:.2f}")
-            body, problem = writer.autoreply(handle, _first(r), txt, gmail.last_creator_name(tid, box))
+            try:
+                n_att = gmail.creator_attachments(tid, box)
+            except Exception:
+                traceback.print_exc(); n_att = 0
+            if n_att:
+                risky.append(f"she attached {n_att} image(s)/PDF (analytics?): read them yourself, do not ask for a screenshot again")
+                body, problem = None, None
+            else:
+                body, problem = writer.autoreply(handle, _first(r), txt, gmail.last_creator_name(tid, box))
             if problem: risky.append("self-check: " + problem)
             price = writer.extract_price(txt)
             subj = r[7]
@@ -1230,7 +1238,7 @@ def auto_first_replies(max_per_run=15):
                 if body:
                     gmail.draft_reply(tid, r[3], subj, body, box=box)
                 ws.update(f"J{n}", [["reply drafted"]])
-                crm.update_creator(handle, status="In talk", note=f"{today}: NEEDS YULIA ({'; '.join(risky) or 'dry run'}), draft in Gmail")
+                crm.update_creator(handle, status="In talk", note=f"{today}: NEEDS YULIA ({'; '.join(risky) or 'dry run'})" + (", draft in Gmail" if body else ", no draft"))
                 try: crm.highlight_creator(handle, rgb=(1.0, 0.85, 0.5))
                 except Exception: traceback.print_exc()
                 if price: crm.set_price(handle, price)

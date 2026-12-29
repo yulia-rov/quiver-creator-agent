@@ -192,8 +192,16 @@ def _thread_msgs(tid):
                 ts = email.utils.parsedate_to_datetime(msg.get("Date")).timestamp()
             except Exception:
                 ts = 0
+            imgs = 0
+            for part in msg.walk():
+                if part.get_content_maintype() == "image" or (part.get_filename() or "").lower().endswith((".png", ".jpg", ".jpeg", ".heic", ".pdf")):
+                    try:
+                        if len(part.get_payload(decode=True) or b"") > 20000:   # skip tiny signature logos
+                            imgs += 1
+                    except Exception:
+                        pass
             out.append({"from": _hdr(msg, "From"), "labels": labels, "msgid": (msg.get("Message-ID") or "").strip(),
-                        "text": _text(msg), "subject": _hdr(msg, "Subject"), "ts": ts})
+                        "text": _text(msg), "subject": _hdr(msg, "Subject"), "ts": ts, "images": imgs})
     return out
 
 def _is_mine(m, box):
@@ -673,3 +681,27 @@ def last_creator_name(thread_id, box=1):
         return tok[:1].upper() + tok[1:].lower() if 2 <= len(tok) <= 20 else ""
     except Exception:
         return ""
+
+
+def creator_attachments(thread_id, box=1):
+    """How many image/PDF attachments (bigger than a signature logo) the CREATOR sent in this thread. The agent cannot read them,
+    so a reply that asks for a screenshot she already attached would be wrong -> such threads go to Yulia."""
+    if box == 2:
+        return sum(m.get("images", 0) for m in _thread_msgs(thread_id) if not _is_mine(m, 2) and "\\draft" not in m["labels"])
+    th = _svc().users().threads().get(userId="me", id=thread_id, format="full").execute()
+    n = 0
+    def walk(p):
+        nonlocal n
+        fn = (p.get("filename") or "").lower()
+        if fn and (p.get("mimeType", "").startswith("image/") or fn.endswith((".png", ".jpg", ".jpeg", ".heic", ".pdf"))) \
+                and p.get("body", {}).get("size", 0) > 20000:
+            n += 1
+        for q in p.get("parts", []) or []:
+            walk(q)
+    for m in th.get("messages", []):
+        lab = set(m.get("labelIds", []))
+        f = next((h["value"] for h in m["payload"]["headers"] if h["name"] == "From"), "")
+        if lab & {"SENT", "DRAFT"} or C.SENDER_EMAIL.lower() in f.lower():
+            continue
+        walk(m["payload"])
+    return n
