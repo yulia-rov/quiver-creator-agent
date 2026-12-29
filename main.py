@@ -1261,7 +1261,7 @@ def auto_first_replies(max_per_run=15):
 
 def autoreply_step():
     try:
-        if str(crm.get_flags().get("auto_decline", "1")) != "0" and C.AUTO_REPLY:
+        if str(crm.get_flags().get("auto_decline", "1")) != "0":
             declines(dry=DRY, fast=True)   # clear declines first: thank-you, trash, CRM, Do not contact
     except Exception:
         traceback.print_exc()
