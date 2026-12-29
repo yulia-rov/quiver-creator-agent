@@ -1004,7 +1004,10 @@ DECLINE_REPLY = "Hi {first},\n\nThank you for letting me know, wishing you all t
 _STOP_RE = re.compile(r"\b(stop|unsubscribe|remove me|don'?t (email|contact)|do not (email|contact)|spam)\b", re.I)
 
 
-def declines(dry=False, legacy=True, queue=True):
+_LATER_RE = re.compile(r"\b(january|february|next (month|year|week)|in a (few )?(weeks?|months?)|not right now|not at the moment|maybe later|come back|reach out again|check back|try again|circle back|busy|holiday|bank holiday|after (the )?(new year|christmas|holidays))\b", re.I)
+
+
+def declines(dry=False, legacy=True, queue=True, fast=False):
     """Clear declines (Yulia, 28 Dec, variant A): reply 'Thank you for letting me know...', CRM -> Declined,
     archive the thread with label 'Declined' (nothing is deleted). 'stop/unsubscribe' -> Do not contact, no reply.
     Everything else (prices, questions, interest, unclear) is left untouched for Yulia."""
@@ -1014,6 +1017,14 @@ def declines(dry=False, legacy=True, queue=True):
     out = []
     boxes = (1, 2) if gmail.box2_enabled() else (1,)
     items, seen_h = [], set()
+    inbound = {}
+    if fast:   # every-10-minutes mode: only threads that got mail in the last 3 days
+        legacy = False
+        for b in boxes:
+            try:
+                inbound[b] = gmail.inbound_thread_ids(b, days=3)
+            except Exception:
+                traceback.print_exc(); inbound[b] = None
     if legacy and not queue:
         for r in rows[1:]:
             if len(r) > 11 and r[11].strip():
@@ -1024,6 +1035,8 @@ def declines(dry=False, legacy=True, queue=True):
         if not n or len(r) < 12 or r[9] not in ("sent", "followed up") or not r[11].strip() or r[0] < cutoff:
             continue
         if _box_of(r) not in boxes:
+            continue
+        if fast and (inbound.get(_box_of(r)) is None or r[11].strip() not in inbound[_box_of(r)]):
             continue
         seen_h.add(r[1].lstrip("@").lower())
         items.append((n, r))
@@ -1065,8 +1078,8 @@ def declines(dry=False, legacy=True, queue=True):
                 kind, conf, agency = info["kind"], info["conf"], info["agency_like"]
             if kind == "STOP":
                 action = "stop: no reply, Do not contact"
-            elif kind == "NO" and conf >= 0.85 and not agency:
-                action = "decline: thank-you reply sent"
+            elif kind == "NO" and conf >= 0.85 and not agency and not _LATER_RE.search(txt):
+                action = "decline: thank-you reply sent, thread trashed, CRM Declined, Do not contact"
             else:
                 continue   # not a clear decline -> Yulia handles it
             if dry:
@@ -1074,7 +1087,11 @@ def declines(dry=False, legacy=True, queue=True):
             if kind == "NO":
                 subj = r[7] if str(r[7]).startswith("Re:") else "Re: " + r[7]
                 gmail.send_followup(tid, r[3], subj, DECLINE_REPLY.format(first=writer.her_name(txt, _first(r), gmail.last_creator_name(tid, box))), box=box)
-                crm.update_creator(handle, status="Declined", note=f"{datetime.date.today()}: declined, thank-you sent")
+                crm.update_creator(handle, status="Declined", note=f"{datetime.date.today()}: declined (her words: {txt[:100]!r}), thank-you sent by agent, thread trashed")
+                try:
+                    crm.do_not_contact(handle, r[3], "declined")
+                except Exception:
+                    traceback.print_exc()
             else:
                 try:
                     crm.do_not_contact(handle, r[3], "asked to stop")
@@ -1083,16 +1100,16 @@ def declines(dry=False, legacy=True, queue=True):
             if n is not None:
                 ws.update(f"J{n + 1}", [["declined"]])
             try:
-                gmail.archive_thread(tid, box=box)
+                gmail.trash_thread(tid, box=box)
             except Exception:
-                traceback.print_exc(); out.append(f"{handle}: {action}, but archiving failed")
+                traceback.print_exc(); out.append(f"{handle}: {action}, but trashing failed")
                 continue
             out.append(f"{handle}: {action}")
         except Exception:
             traceback.print_exc()
             out.append(f"{handle}: error, left as is")
     print("declines:", out, flush=True)
-    if out:
+    if out and not fast:
         try:
             gmail.send_report(("🧪 " if dry else "🙅 ") + f"{len(out)} declines " + ("found (test, nothing sent)" if dry else "handled"),
                               "\n".join("• " + x for x in out))
@@ -1243,6 +1260,11 @@ def auto_first_replies(max_per_run=15):
 
 
 def autoreply_step():
+    try:
+        if str(crm.get_flags().get("auto_decline", "1")) != "0" and C.AUTO_REPLY:
+            declines(dry=DRY, fast=True)   # clear declines first: thank-you, trash, CRM, Do not contact
+    except Exception:
+        traceback.print_exc()
     try:
         auto_first_replies()
     except Exception:
