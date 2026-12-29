@@ -1337,6 +1337,23 @@ def auto_first_replies(max_per_run=15):
     print(f"auto_first_replies: looked at {seen} threads with fresh mail, sent {done}", flush=True)
 
 
+def probe():
+    """Read-only: what contact fields does Tokapi return for profiles WITHOUT an email in the bio? (keys + bio link / instagram handle only)"""
+    import json
+    handles = [h for h in os.environ.get("PROBE_HANDLES", "thestrengthco,nursey.secrets,_nurse_2.0,impactstrengthsports,strengthgainers0").split(",") if h]
+    for h in handles:
+        try:
+            uid = tiktok.uid_for(h)
+            d = tiktok._get(tiktok.P_USER.format(u=uid), region="US")
+            u = d.get("user") or d.get("data", {}).get("user") or {}
+            keys = sorted(k for k in u.keys())
+            pick = {k: u.get(k) for k in ("bio_url", "bio_link", "ins_id", "twitter_id", "youtube_channel_id", "bio_email", "category", "commerce_user_info", "is_business_account", "profile_tab_type", "show_contact") if k in u}
+            print("PROBE", h, "keys:", ",".join(keys)[:700])
+            print("PROBE", h, "pick:", json.dumps(pick, ensure_ascii=False)[:500])
+            print("PROBE", h, "bio:", (u.get("signature") or "")[:160].replace("\n", " / "))
+        except Exception as e:
+            print("PROBE", h, "error", repr(e)[:200])
+
 def autoreply_step():
     try:
         if str(crm.get_flags().get("auto_decline", "1")) != "0":
@@ -1511,4 +1528,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "probe": probe, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
