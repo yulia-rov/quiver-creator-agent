@@ -265,3 +265,20 @@ def do_not_contact(handle, email, reason="bounced (address not found)"):
         return f"skipped: Creators status is '{status}'"
     ws.delete_rows(row)
     return "removed"
+
+def reminder_blocked():
+    """Handles that must NOT get a reminder: everyone in 'Do not contact', and every creator whose Creators status is no longer plain 'Sent'
+    (In talk, Declined, We declined, Agreed ... = the conversation moved on or was closed). Returns a set of lowercase handles without @."""
+    sh = _client()
+    norm = lambda s: s.strip().lstrip("@").lower()
+    blocked = set()
+    try:
+        for r in sh.worksheet(DNC_TAB).get_all_values():
+            if r and r[0].strip().startswith("@"):
+                blocked.add(norm(r[0]))
+    except gspread.WorksheetNotFound:
+        pass
+    for r in sh.worksheet(TAB).get_all_values()[3:]:
+        if r and r[0].strip().startswith("@") and len(r) > 9 and r[9].strip().lower() not in ("", "sent", "new", "followed up"):
+            blocked.add(norm(r[0]))
+    return blocked

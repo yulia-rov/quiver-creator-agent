@@ -408,6 +408,13 @@ def followups():
         if age >= limit:
             todo.append((age, n + 1, r))
     todo.sort(key=lambda x: -x[0].total_seconds()) # oldest first
+    try: # never remind someone in 'Do not contact' or whose Creators status moved on (declined, in talk, agreed ...)
+        blocked = crm.reminder_blocked()
+    except Exception:
+        traceback.print_exc()
+        res["errors"].append("could not read Do not contact / Creators status: reminders skipped today")
+        return res
+    todo = [t for t in todo if t[2][1].strip().lstrip("@").lower() not in blocked]
     res["eligible"] = len(todo)
     boxes = (1, 2) if gmail.box2_enabled() else (1,)
     answered, box_ok = {}, {}
