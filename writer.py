@@ -317,15 +317,21 @@ def check_autoreply(body, first, reply):
         return "forbidden word: " + m.group(0)
     if body.count("!") > 2:
         return "too many exclamation marks"
-    try:
-        j = client.messages.create(model=MODEL, max_tokens=120, messages=[{"role": "user",
-              "content": AUTOREPLY_JUDGE.format(reply=reply[:2000], body=body)}])
-        t = _txt(j).strip()
-        if not t.upper().startswith("OK"):
-            return "judge: " + t[:160]
-    except Exception as e:
-        return "judge error: " + str(e)[:80]
-    return ""
+    last = "no answer"
+    for _try in range(3):   # the model sometimes returns an empty answer: ask again
+        try:
+            j = client.messages.create(model=MODEL, max_tokens=300, messages=[{"role": "user",
+                  "content": AUTOREPLY_JUDGE.format(reply=reply[:2000], body=body)}])
+            t = _txt(j).strip()
+        except Exception as e:
+            last = "judge error: " + (str(e)[:80] or type(e).__name__)
+            continue
+        if not t:
+            continue
+        if t.upper().startswith("OK"):
+            return ""
+        return "judge: " + t[:160]
+    return last
 
 def autoreply(handle, first, reply, display=""):
     """Returns (body, problem). problem == '' -> safe to send automatically."""
