@@ -1180,15 +1180,19 @@ def auto_first_replies(max_per_run=15):
         except Exception:
             traceback.print_exc(); inbound[b] = None
     done = 0
+    seen = 0
+    print(f"auto_first_replies: {len(cands)} candidates; inbox threads last 3d: " + ", ".join(f"box{b}={None if v is None else len(v)}" for b, v in inbound.items()) + f"; DRY={DRY}", flush=True)
     for n, r in cands:
         if done >= max_per_run:
             break
         box, tid, handle = _box_of(r), r[11].strip(), r[1]
         if box not in boxes or inbound.get(box) is None or tid not in inbound[box]:
             continue
+        seen += 1
         try:
             st = gmail.thread_state(tid, box=box)
             if not st["creator_replied"] or st["yulia_replied_after"] or st.get("me_after_first_reply"):
+                print("  skip", handle, "state", st, flush=True)
                 continue   # only her FIRST reply: if we (Yulia or the agent) already wrote after it, never again
             txt = gmail.last_reply_text(tid, box=box)
             if _STOP_RE.search(txt):
@@ -1235,7 +1239,7 @@ def auto_first_replies(max_per_run=15):
             time.sleep(random.uniform(15, 45))
         except Exception:
             traceback.print_exc()
-    print("auto_first_replies: sent", done, flush=True)
+    print(f"auto_first_replies: looked at {seen} threads with fresh mail, sent {done}", flush=True)
 
 
 def autoreply_step():
