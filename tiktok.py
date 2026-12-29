@@ -122,7 +122,8 @@ def emails_from_link(url):
         cand = re.findall(r"mailto:\s*([^\"'<>?\s]+)", txt, re.I) + EMAIL_RE.findall(txt)
         for c in cand:
             c = c.strip(".,;:)").lower()
-            if EMAIL_RE.fullmatch(c) and not _JUNK_MAIL.search(c):
+            host = ".".join(p.hostname.lower().split(".")[-2:])
+            if EMAIL_RE.fullmatch(c) and not _JUNK_MAIL.search(c) and c.split("@")[1] != host and not c.split("@")[1].endswith("." + host):
                 _LINK_CACHE[url] = c
                 return c
     except Exception:
