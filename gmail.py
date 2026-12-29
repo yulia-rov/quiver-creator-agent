@@ -493,8 +493,16 @@ _HARD = re.compile(r"couldn.?t be found|could not be found|wasn.?t delivered|was
                    r"no such user|unable to receive|address not found|invalid recipient|recipient address rejected|5\.1\.1|550", re.I)
 _SOFT = re.compile(r"delayed|temporar|try again|mailbox full|over quota|too many|4\.\d\.\d", re.I)
 
+_RETRYING = re.compile(r"delivery incomplete|will retry|retry for|delayed|temporar|try again|\b4\.\d\.\d\b|\b45\d\b", re.I)
+_FULL_FINAL = re.compile(r"mailbox (is )?full|over ?quota|out of storage|storage space|\b5\.2\.2\b|\b552\b", re.I)
+
 def _is_hard_bounce(text):
-    return bool(_HARD.search(text or "")) and not _SOFT.search(text or "")
+    t = text or ""
+    if _RETRYING.search(t):          # Gmail is still retrying: not final yet
+        return False
+    if _FULL_FINAL.search(t):        # FINAL failure because her inbox is full: she cannot be reached -> same as a hard bounce
+        return True
+    return bool(_HARD.search(t)) and not _SOFT.search(t)
 
 def find_bounce_threads(box=1, days=10):
     """Hard-bounced threads of the last days: [{thread, hard, human_reply}]. A thread holds our email + the bounce."""
