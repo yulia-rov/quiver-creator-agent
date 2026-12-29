@@ -295,7 +295,7 @@ Answer FAIL: <short reason> if ANY of these is true, otherwise answer OK.
 - it names or accepts a price, rate, amount of money or package
 - it promises something not in this list: free Premium, one organic TikTok, about 20 minutes of filming, demo clip, no script, no draft approval
 - it sounds like a stock corporate/AI email, is rude, pushy, or odd
-- it does not react to what she actually wrote
+- it does not react to what she actually wrote (a warm thank-you for her openness is ENOUGH when she named rates or a package: our rule is to NEVER discuss, repeat or accept any number at this stage, so do NOT fail an email for leaving her rates or package question unanswered)
 Answer with one line only."""
 
 _BAD = re.compile(r"[$£€]\s?\d|\d\s?(usd|eur|gbp|cad)\b|\brates?\b|\bprices?\b|\bbudget|\bpayments?\b|\bpay(ing)?\b|\boffer|\bpackage|usage|rights|spark|exclusiv|licens|contract|"
