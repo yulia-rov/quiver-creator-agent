@@ -333,3 +333,15 @@ _OFFTOPIC_TAGS = set(NEW_NICHE_HASHTAGS) | {"selfconfidence", "deskjob", "sedent
 _BROAD_MOM_TAGS = ["momlife", "momof2", "momof3", "momsoftiktok", "sahmlife", "girlmom", "boymom", "runningmom", "crossfitmom", "ftm", "newmom", "momover40"]
 _core = [t for t in HASHTAGS if t not in _OFFTOPIC_TAGS and t not in _BROAD_MOM_TAGS]
 HASHTAGS = list(dict.fromkeys(_core + [t for t in _BROAD_MOM_TAGS if t in HASHTAGS]))
+
+# --- 30 Dec: Yulia widened the niche: nurses in general, yoga, pilates, women's (sexual) health, tips for women 30-60 ---
+_Y2 = ["nurse", "nursetok", "registerednurse", "nursepractitioner", "nursesoftiktok",
+       "yoga", "yogaforwomen", "yogaover40", "yogaflow", "pilates", "pilatesforwomen", "pilatesover40", "reformerpilates",
+       "womenshealth", "womenshealthtips", "womenshealthmatters", "womenwellness",
+       "womenover30", "women30plus", "womenover40", "womenover50", "womenover60", "over50women", "over60women",
+       "lifehacksforwomen", "healthyaging", "agingwell", "over50lifestyle"]
+for _t in _Y2:
+    if _t not in HASHTAGS:
+        HASHTAGS.append(_t)
+    if _t not in YULIA_PRIORITY_HASHTAGS:
+        YULIA_PRIORITY_HASHTAGS.append(_t)

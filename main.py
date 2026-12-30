@@ -1398,8 +1398,9 @@ def auto_first_replies(max_per_run=15):
 NICHE_PROMPT = """Is this TikTok creator a good fit for outreach by Quiver, a pelvic floor / women's wellness app (audience: women 28+)?
 FIT = the account's main topics are any of: pelvic floor / pelvic health, nurse / nursing / doctor / physio / PT / coach, strength training,
 postpartum trainer or postpartum fitness, somatic yoga / somatic movement, women's sexual health / sexual wellness, women's health,
-pregnancy, birth, motherhood / mom life, fitness, pilates, yoga, mobility, menopause, hormones, cycle, wellness or self-care.
-A nurse or health professional is FIT even if the captions are mostly lifestyle.
+pregnancy, birth, motherhood / mom life, fitness, pilates, yoga, mobility, menopause, hormones, cycle, wellness or self-care,
+and tips / lifehacks for women aged 30, 40, 50 or 60+ (health, body, aging well, lifestyle for that age group).
+Any nurse (any specialty) or health professional is FIT even if the captions are mostly lifestyle.
 NOT FIT = mainly beauty/makeup/skincare/hair, food/recipes, home/DIY/decor, fashion/shopping/thrift, travel, church/religion, gaming, entertainment, news, UGC or business tips.
 Name: {name}
 Bio: {bio}
