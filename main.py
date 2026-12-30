@@ -1457,6 +1457,12 @@ def probe2():
 
 def probe():
     try:
+        import requests as _rq
+        _r = _rq.get(f"https://{tiktok.HOST}/v1/user/username/pelvicfloorpt", headers=tiktok.H, timeout=20)
+        print("PROBE_HDR", {k: v for k, v in _r.headers.items() if "ratelimit" in k.lower() or "quota" in k.lower()}, flush=True)
+    except Exception as e:
+        print("PROBE_HDR error", repr(e)[:100])
+    try:
         tiktok.uid_for("pelvicfloorpt"); print("PROBE_QUOTA remaining:", tiktok.REMAINING, "calls:", tiktok.CALLS, flush=True)
     except Exception as e:
         print("PROBE_QUOTA error", repr(e)[:120])
