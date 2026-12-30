@@ -1456,6 +1456,10 @@ def probe2():
                 print("PROBE2", h, pth, "FAIL", repr(e)[:110])
 
 def probe():
+    try:
+        tiktok.uid_for("pelvicfloorpt"); print("PROBE_QUOTA remaining:", tiktok.REMAINING, "calls:", tiktok.CALLS, flush=True)
+    except Exception as e:
+        print("PROBE_QUOTA error", repr(e)[:120])
     """Read-only: what contact fields does Tokapi return for profiles WITHOUT an email in the bio? (keys + bio link / instagram handle only)"""
     import json
     handles = [h for h in os.environ.get("PROBE_HANDLES", "thestrengthco,nursey.secrets,_nurse_2.0,impactstrengthsports,strengthgainers0").split(",") if h]
