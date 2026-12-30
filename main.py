@@ -264,8 +264,13 @@ def find(target=None):
                 if not more:
                     return
                 off += 30
-        _gs = sorted(handles)
-        random.shuffle(_gs)
+        try:
+            _gs = crm.good_seeds()
+            print(f"graph seeds: {len(_gs)} strong creators from CRM", flush=True)
+        except Exception:
+            traceback.print_exc(); _gs = []
+        if len(_gs) < 20:
+            _gs = sorted(handles); random.shuffle(_gs)
         for _sh in _gs[:int(os.environ.get("GRAPH_SEEDS", "150"))]:
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break

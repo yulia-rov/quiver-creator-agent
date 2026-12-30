@@ -37,6 +37,29 @@ def known_handles_and_emails():
     return handles, emails
 
 
+def good_seeds(min_median=6000, limit=400):
+    """Handles of creators in the CRM with a strong median (best niche performers), best first. Used as starting points for the follow graph."""
+    sh = _client()
+    out = {}
+    def num(x):
+        try:
+            return float(str(x).replace(",", "").replace("$", "").strip() or 0)
+        except Exception:
+            return 0
+    for tab, h_col, m_col in [("Creators", 0, 3), (QUEUE_TAB, 1, 5)]:
+        try:
+            rows = sh.worksheet(tab).get_all_values()
+        except gspread.WorksheetNotFound:
+            continue
+        for r in rows:
+            if len(r) > max(h_col, m_col):
+                h = r[h_col].strip().lstrip("@").lower()
+                m = num(r[m_col])
+                if h and m >= min_median:
+                    out[h] = max(out.get(h, 0), m)
+    return [h for h, _ in sorted(out.items(), key=lambda kv: -kv[1])][:limit]
+
+
 def queue_ws():
     sh = _client()
     try:
