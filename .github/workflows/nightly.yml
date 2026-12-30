@@ -37,7 +37,7 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: python -u main.py "deep:50:${{ matrix.slice }}:12"
+        run: python -u main.py "deep:150:${{ matrix.slice }}:12:strict:her"
   screen:
     runs-on: ubuntu-latest
     timeout-minutes: 330
@@ -126,7 +126,7 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
-        run: python -u main.py "deep:120:${{ matrix.slice }}:12"
+        run: python -u main.py "deep:60:${{ matrix.slice }}:12:strict:rest"
   screen2:
     runs-on: ubuntu-latest
     timeout-minutes: 330

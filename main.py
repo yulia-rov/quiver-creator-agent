@@ -292,6 +292,13 @@ def find(target=None):
             live = [t for t in ranked if t not in dead or t in _yt]
             explore = random.sample(dead, k=min(len(dead), max(1, len(live) // 10))) if dead else []
             _tags = (ranked if _deep else live + explore)
+            _ts = getattr(C, "TAG_SET", "all")
+            _hers = list(getattr(C, "YULIA_PRIORITY_HASHTAGS", []))
+            if _deep and _ts == "her":
+                _tags = [t for t in _tags if t in _hers]
+            elif _deep and _ts == "rest":
+                _bm = set(getattr(C, "_BROAD_MOM_TAGS", []))
+                _tags = [t for t in _tags if t not in _hers and t not in _bm]
             if _deep and getattr(C, "TAG_SLICE", None):
                 _i, _n = C.TAG_SLICE
                 _tags = _tags[_i::_n]
@@ -1389,8 +1396,10 @@ def auto_first_replies(max_per_run=15):
 
 
 NICHE_PROMPT = """Is this TikTok creator a good fit for outreach by Quiver, a pelvic floor / women's wellness app (audience: women 28+)?
-FIT = the account's main topics are: women's health, pregnancy, postpartum, birth, motherhood / mom life / parenting,
-fitness, strength, pilates, yoga, running, mobility, nurse / doctor / physio / coach, menopause, hormones, cycle, sexual health, wellness or self-care.
+FIT = the account's main topics are any of: pelvic floor / pelvic health, nurse / nursing / doctor / physio / PT / coach, strength training,
+postpartum trainer or postpartum fitness, somatic yoga / somatic movement, women's sexual health / sexual wellness, women's health,
+pregnancy, birth, motherhood / mom life, fitness, pilates, yoga, mobility, menopause, hormones, cycle, wellness or self-care.
+A nurse or health professional is FIT even if the captions are mostly lifestyle.
 NOT FIT = mainly beauty/makeup/skincare/hair, food/recipes, home/DIY/decor, fashion/shopping/thrift, travel, church/religion, gaming, entertainment, news, UGC or business tips.
 Name: {name}
 Bio: {bio}
@@ -1402,7 +1411,10 @@ def screen_niche():
     """Remove from the queue every waiting creator whose bio/captions are not our niche (status 'removed'). Reads bio + captions, asks Claude."""
     import json as _json
     rows = crm.queued_today()
-    print(f"screening {len(rows)} queued creators", flush=True)
+    _her = {"#" + t for t in getattr(C, "YULIA_PRIORITY_HASHTAGS", [])} | set(getattr(C, "YULIA_PRIORITY_HASHTAGS", []))
+    _skip = [x for x in rows if len(x[1]) > 13 and x[1][13].strip().lstrip("#") in {t.lstrip("#") for t in _her}]
+    rows = [x for x in rows if x not in _skip]
+    print(f"screening {len(rows)} queued creators ({len(_skip)} found by Yulia's own tags are kept without screening)", flush=True)
 
     def one(item):
         n, r = item
@@ -1452,6 +1464,7 @@ def deep_step(spec):
     pages, i, n = int(parts[1]), int(parts[2]), int(parts[3])
     C.GRAPH_FIRST = True; C.GRAPH_OFFSET = 99999
     C.TAG_PAGES = pages; C.TAG_SLICE = (i, n)
+    C.TAG_SET = parts[5] if len(parts) > 5 else "all"
     if len(parts) > 4 and parts[4] == "relax":
         C.MEDIAN_MIN = 1500; C.VIEWS_PER_FOLLOWER_MIN = 0.5
     find()

@@ -72,6 +72,9 @@ def queue_ws():
     if ws.col_count < 13: # column M = which mailbox sent the email (1 or 2; empty = 1)
         ws.add_cols(13 - ws.col_count)
         ws.update("M1", [["mailbox"]])
+    if ws.col_count < 14: # column N = the hashtag / query the creator was found by
+        ws.add_cols(14 - ws.col_count)
+        ws.update("N1", [["found by"]])
     return ws
 
 
@@ -89,7 +92,7 @@ def add_to_queue(items):
         return
     ws.append_rows([[today, "@" + i["handle"], i["name"], i["email"], i["followers"],
                      int(i["median"]), round(i["median"] / i["followers"], 2),
-                     i["subject"], i["body"], "queued", "", ""] for i in items],
+                     i["subject"], i["body"], "queued", "", "", "", str(i.get("tag") or "")] for i in items],
                    value_input_option="RAW")
 
 
