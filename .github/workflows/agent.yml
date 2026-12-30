@@ -18,7 +18,7 @@ on:
         description: "how many creators to find (test: 3; 60 = full daily plan, 70+70)"
         default: "60"
 concurrency:
-  group: quiver-agent${{ (inputs.step == 'keepfull' || inputs.step == 'find') && '-find' || (inputs.step == 'cleanup' || inputs.step == 'declines_dry' || inputs.step == 'declines' || inputs.step == 'drafts_dry' || inputs.step == 'fixgreetings' || inputs.step == 'redraft' || inputs.step == 'drafts') && '-cleanup' || (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || (inputs.step == 'watchdog' || github.event.schedule != '') && '-watchdog' || startsWith(inputs.step, 'findgraph') && format('-{0}', inputs.step) || '' }}
+  group: quiver-agent${{ (inputs.step == 'keepfull' || inputs.step == 'find') && '-find' || (inputs.step == 'cleanup' || inputs.step == 'declines_dry' || inputs.step == 'declines' || inputs.step == 'drafts_dry' || inputs.step == 'fixgreetings' || inputs.step == 'redraft' || inputs.step == 'drafts') && '-cleanup' || (inputs.step == 'boxtest' || inputs.step == 'backlog') && '-test' || inputs.step == 'report' && '-report' || (inputs.step == 'watchdog' || github.event.schedule != '') && '-watchdog' || (startsWith(inputs.step, 'findgraph') || startsWith(inputs.step, 'deeptags')) && format('-{0}', inputs.step) || '' }}
   cancel-in-progress: false
 jobs:
   run:
