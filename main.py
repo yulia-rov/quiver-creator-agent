@@ -1411,7 +1411,7 @@ def screen_niche():
             p = tiktok.profile(h)
             vids = tiktok.recent_videos(p["uid"], pages=1)
             caps = " | ".join((v["desc"] or "")[:120] for v in vids[:8])
-            m_ = writer.client.messages.create(model=writer.MODEL, max_tokens=200, messages=[{"role": "user",
+            m_ = writer.client.messages.create(model=writer.MODEL, max_tokens=2000, messages=[{"role": "user",
                  "content": NICHE_PROMPT.format(name=p.get("name", ""), bio=(p.get("bio") or "")[:300], caps=caps)}])
             t = writer._txt(m_)
             d = _json.loads(t[t.find("{"): t.rfind("}") + 1])
