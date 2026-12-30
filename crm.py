@@ -37,7 +37,7 @@ def known_handles_and_emails():
     return handles, emails
 
 
-def good_seeds(min_median=6000, limit=400):
+def good_seeds(min_median=6000, limit=900):
     """Handles of creators in the CRM with a strong median (best niche performers), best first. Used as starting points for the follow graph."""
     sh = _client()
     out = {}
@@ -78,6 +78,15 @@ def queue_ws():
 def add_to_queue(items):
     ws = queue_ws()
     today = datetime.date.today().isoformat()
+    try:   # parallel searches may find the same person: never queue the same handle/email twice
+        _rows = ws.get_all_values()
+        _h = {r[1].strip().lstrip("@").lower() for r in _rows if len(r) > 1}
+        _e = {r[3].strip().lower() for r in _rows if len(r) > 3 and r[3]}
+        items = [i for i in items if i["handle"].lower() not in _h and (i.get("email") or "").lower() not in _e]
+    except Exception:
+        pass
+    if not items:
+        return
     ws.append_rows([[today, "@" + i["handle"], i["name"], i["email"], i["followers"],
                      int(i["median"]), round(i["median"] / i["followers"], 2),
                      i["subject"], i["body"], "queued", "", ""] for i in items],

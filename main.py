@@ -271,10 +271,13 @@ def find(target=None):
             traceback.print_exc(); _gs = []
         if len(_gs) < 20:
             _gs = sorted(handles); random.shuffle(_gs)
-        for _sh in _gs[:int(os.environ.get("GRAPH_SEEDS", "150"))]:
+        _off = int(getattr(C, "GRAPH_OFFSET", 0))
+        for _sh in _gs[_off:_off + int(os.environ.get("GRAPH_SEEDS", "150"))]:
             if len(ok) >= target or tiktok.CALLS >= MAX_CALLS:
                 break
             _graph_seed(_sh)
+        if getattr(C, "GRAPH_ONLY", False):
+            target = 0   # parallel helper run: only the follow graph, skip hashtags and the rest
 
         # ---- Phase 2: hashtags (only if still short) ----
         rounds = 0
@@ -1594,4 +1597,4 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
-    {"find": _guard(find), "findgraph": _guard(lambda: (setattr(C, "GRAPH_FIRST", True), find())[1]), "probe": probe, "probe2": probe2, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
+    {"find": _guard(find), "findgraph": _guard(lambda: (setattr(C, "GRAPH_FIRST", True), find())[1]), "findgraph2": _guard(lambda: (setattr(C, "GRAPH_FIRST", True), setattr(C, "GRAPH_ONLY", True), setattr(C, "GRAPH_OFFSET", 150), find())[3]), "findgraph3": _guard(lambda: (setattr(C, "GRAPH_FIRST", True), setattr(C, "GRAPH_ONLY", True), setattr(C, "GRAPH_OFFSET", 300), find())[3]), "probe": probe, "probe2": probe2, "minetags": _guard(minetags), "keepfull": _guard(keep_full), "declines": _guard(declines), "fixgreetings": _guard(fix_greetings), "redraft": _guard(redraft), "drafts": _guard(first_reply_drafts), "autoreply": autoreply_step, "drafts_dry": _guard(first_reply_drafts_dry), "declines_dry": _guard(declines_dry), "send": _guard(send), "daily": daily, "reminders": _guard(reminders), "cleanup": _guard(cleanup_bounces), "afternoon": daily, "morning": morning, "watchdog": _guard(watchdog), "diag": diag, "boxtest": boxtest}[sys.argv[1]]()
