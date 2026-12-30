@@ -37,7 +37,7 @@ def known_handles_and_emails():
     return handles, emails
 
 
-def good_seeds(min_median=6000, limit=900):
+def good_seeds(min_median=2500, limit=2600):
     """Handles of creators in the CRM with a strong median (best niche performers), best first. Used as starting points for the follow graph."""
     sh = _client()
     out = {}
