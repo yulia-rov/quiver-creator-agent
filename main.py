@@ -1401,7 +1401,7 @@ postpartum trainer or postpartum fitness, somatic yoga / somatic movement, women
 pregnancy, birth, motherhood / mom life, fitness, pilates, yoga, mobility, menopause, hormones, cycle, wellness or self-care,
 and tips / lifehacks for women aged 30, 40, 50 or 60+ (health, body, aging well, lifestyle for that age group).
 Any nurse (any specialty) or health professional is FIT even if the captions are mostly lifestyle.
-NOT FIT = mainly beauty/makeup/skincare/hair, food/recipes, home/DIY/decor, fashion/shopping/thrift, travel, church/religion, gaming, entertainment, news, UGC or business tips.
+NOT FIT = a company / brand / app / official account or a company employee posting for their employer's account (support, brand pages), or mainly beauty/makeup/skincare/hair, food/recipes, home/DIY/decor, fashion/shopping/thrift, travel, church/religion, gaming, entertainment, news, UGC or business tips.
 Name: {name}
 Bio: {bio}
 Recent captions: {caps}

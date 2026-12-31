@@ -15,6 +15,11 @@ def precheck(p):
         return False, "no email"
     if _has(p["bio"], C.AGENCY_WORDS) or _has(p["email"], C.BAD_EMAIL_DOMAINS):
         return False, "agency/mgmt"
+    em = (p["email"] or "").lower()
+    if any(em.startswith(x) for x in C.ROLE_MAIL_PREFIXES):
+        return False, "company/support mailbox"
+    if _has(p["bio"], C.BRAND_BIO_WORDS):
+        return False, "brand account"
     if _has(p["bio"], C.UGC_WORDS):
         return False, "ugc"
     if _has(p["bio"], C.ADULT_WORDS):

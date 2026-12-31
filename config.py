@@ -26,6 +26,11 @@ AGENCY_WORDS = ["agency", "mgmt", "management", "talent", "agencia", "agentur",
                 "represented by", "booking@", "manager"]
 UGC_WORDS = ["ugc", "rate card", "ratecard", "content creator for brands"]
 BAD_EMAIL_DOMAINS = ["mgmt", "talent", "agency", "media.com", "collective"]
+# company / support mailboxes and brand-account bios: never a creator (2026-12-31: a Ladder coach's bio email was support@joinladder.com)
+ROLE_MAIL_PREFIXES = ["support@", "help@", "helpdesk@", "customer", "care@", "service@", "info@", "contact@", "press@", "pr@", "sales@",
+                      "team@", "admin@", "office@", "orders@", "billing@", "partnerships@", "marketing@", "hr@", "jobs@", "careers@", "enquir", "inquir"]
+BRAND_BIO_WORDS = ["official account", "official page", "customer support", "customer service", "our app", "download the app", "download our app",
+                   "app store", "shop now", "use code", "join our team", "company account", "brand ambassador program"]
 
 # --- What to search ---
 HASHTAGS = [
