@@ -1348,7 +1348,7 @@ def auto_first_replies(max_per_run=15):
             risky = []
             if _GUARD_RE.search(txt): risky.append("contract/legal/agency words")
             if _NONEN_RE.search(txt) or sum(ch.isalpha() and ord(ch) > 0x24F for ch in txt) > 8: risky.append("not English")
-            if info["conf"] < 0.8: risky.append(f"low confidence {info['conf']:.2f}")
+            if info["conf"] < 0.5: risky.append(f"low confidence {info['conf']:.2f}")
             try:
                 n_att = gmail.creator_attachments(tid, box)
             except Exception:

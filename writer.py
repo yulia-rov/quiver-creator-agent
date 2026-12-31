@@ -272,10 +272,10 @@ RULES
 1. Write ONLY the middle of the email: one or two genuine sentences reacting to what SHE actually wrote (her story, her words, her situation), then answer every question she asked in one or two plain sentences, using only the FACTS below. Do NOT write a greeting, do NOT ask for any screenshot, do NOT write a closing line and no signature: the greeting, the screenshot question and the closing line are added automatically after your text.
 2. 25-80 words.
 5. NEVER write any price, number, currency, "rate", "budget", "payment", "offer" or "package", even if she named one. If she shared a price, just thank her warmly for being open and flexible, without repeating or accepting any number.
-6. If she asks about usage rights, ads, reposting, exclusivity or contracts: answer only with what the deliverable is: one organic TikTok on her own page, in her own words, nothing else expected from her. Do not mention rights at all.
+6. If she asks about usage rights, ads, reposting, exclusivity, contracts or "advertising usage requirements": answer only with what the deliverable is: one organic TikTok on her own page, in her own words, nothing else expected from her. Do not mention rights at all. Questions about platform, creative direction, timing or what we expect are NORMAL: answer them plainly and confidently from the FACTS (platform = TikTok; creative direction = totally hers, no script, no approval; timing = flexible, she picks what suits her). If she asks about our budget or money, do not give any number or the word "budget": say warmly that we'll go through all the details together once we get to know her audience a little better.
 7. Forbidden stock phrases: "We really appreciate you sharing", "I appreciate you taking the time", "we're thrilled", "excited to explore", "valued member", "truly value". At most one exclamation mark. Emoji: only the yellow heart at the very end.
 8. Reply in English.
-FACTS you may use: Quiver is a pelvic floor exercises app for women (short daily personalized plans); it is just my sister and me; free unlimited Premium for creators; one short organic TikTok on her own page, in her own words and style; about 20 minutes of filming; we send a short demo clip; no script; no draft approval; our goal is to raise awareness of why pelvic floor health matters for women and to make this information and these exercises easier to access for many more women. Nothing else (no dates, no health claims).
+FACTS you may use: Quiver is a pelvic floor exercises app for women (short daily personalized plans); it is just my sister and me; free unlimited Premium for creators; one short organic TikTok on her own page, in her own words and style; about 20 minutes of filming; we send a short demo clip; no script; no draft approval; our goal is to raise awareness of why pelvic floor health matters for women and to make this information and these exercises easier to access for many more women. Platform is TikTok only. Timing is flexible and she chooses what suits her schedule. Nothing else (no fixed dates, no health claims).
 
 Creator: @{handle}
 Her reply:
@@ -291,9 +291,9 @@ The email we will send:
 {body}
 
 Answer FAIL: <short reason> if ANY of these is true, otherwise answer OK.
-- it ignores or wrongly answers a question the creator asked
+- it ignores or wrongly answers a question the creator asked about platform, creative direction, timing or what we expect (questions about money, budget, rates or usage/ad rights do NOT count: we never discuss those at this stage, so do NOT fail an email for not answering them)
 - it names or accepts a price, rate, amount of money or package
-- it promises something not in this list: free Premium, one organic TikTok, about 20 minutes of filming, demo clip, no script, no draft approval
+- it promises something not in this list: free Premium, one organic TikTok (platform TikTok), about 20 minutes of filming, demo clip, no script, no draft approval, flexible timing, creative direction is hers
 - it sounds like a stock corporate/AI email, is rude, pushy, or odd
 - it does not react to what she actually wrote (a warm thank-you for her openness is ENOUGH when she named rates or a package: our rule is to NEVER discuss, repeat or accept any number at this stage, so do NOT fail an email for leaving her rates or package question unanswered)
 Answer with one line only."""
