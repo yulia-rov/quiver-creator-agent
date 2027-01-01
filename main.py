@@ -313,7 +313,7 @@ def find(target=None):
                             _video("comments:" + q, _pg, users=stubs)
                         if not more:
                             break
-        if os.environ.get("COMMENTERS", "1") == "1" and not getattr(C, "GRAPH_ONLY", False) and not getattr(C, "TAG_PAGES", 0):
+        if os.environ.get("COMMENTERS", "0") == "1" and not getattr(C, "GRAPH_ONLY", False) and not getattr(C, "TAG_PAGES", 0):
             _comment_phase()
 
         # ---- Phase 2: hashtags (only if still short) ----
