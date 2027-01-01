@@ -990,6 +990,25 @@ def _first_email_stats():
             handles.append(r[1])
     return per, handles
 
+def _day_funnel():
+    """Honest 'what did the search find today' block for the daily mail: rows added to the queue today + why the others fell out."""
+    from collections import Counter
+    import re as _re
+    today = str(datetime.date.today())
+    try:
+        q = crm.queue_ws().get_all_values()[1:]
+        added = [r for r in q if r and r[0].startswith(today)]
+        removed = sum(1 for r in added if len(r) > 9 and r[9] == "removed")
+        seen = crm._tab(crm.SEEN_TAB, ["handle", "date", "reason"]).get_all_values()[1:]
+        why = Counter(_re.sub(r"[\d.,]+", "N", r[2])[:26] for r in seen if len(r) > 2 and r[1].startswith(today))
+        lines = [f"Found today (added to queue): {len(added)}, of them removed by niche screening: {removed}.",
+                 f"Profiles checked and rejected today: {sum(why.values())}"]
+        lines += [f"  - {k}: {v}" for k, v in why.most_common(7)]
+        return "\n".join(lines)
+    except Exception as e:
+        return f"(funnel unavailable: {type(e).__name__})"
+
+
 def _report_first_emails():
     """Mail 1 to Yulia, right after the first emails: count + 'CRM updated' only if it is true."""
     limit = C.DAILY_SEND_LIMIT
@@ -1004,9 +1023,9 @@ def _report_first_emails():
     elif n < limit:
         gmail.send_report(f"⚠️ Only {n} of {limit} Tiktok creators messages sent",
                           f"{n} of {limit} sent. CRM updated ✅\n{detail}\nStill in the queue: {left}.\n"
-                          "Possible reasons: a mailbox stopped after errors, bounces, or the queue was short (see other alerts).")
+                          "Possible reasons: a mailbox stopped after errors, bounces, or the queue was short (see other alerts).\n\n" + _day_funnel())
     else:
-        gmail.send_report(f"🚀 {n} Tiktok creators messages sent", f"{n} Tiktok creators messages sent. CRM updated ✅")
+        gmail.send_report(f"🚀 {n} Tiktok creators messages sent", f"{n} Tiktok creators messages sent. CRM updated ✅\n\n" + _day_funnel())
     return n
 
 def _report_reminders(res):
