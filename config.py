@@ -350,3 +350,25 @@ for _t in _Y2:
         HASHTAGS.append(_t)
     if _t not in YULIA_PRIORITY_HASHTAGS:
         YULIA_PRIORITY_HASHTAGS.append(_t)
+
+
+# --- 1 Jan 2027: Yulia approved: (a) 4 new tag groups, (b) drop ~23 off-niche tags with zero yield. Her own tags stay. ---
+_NEW_PF = ["pelvicfloorrelease", "pelvicfloorrehab", "pelvicfloorproblems", "pelvicfloormuscles", "pelvicfloorworkout",
+           "pelvicfloorphysicaltherapy", "weakpelvicfloor", "tightpelvicfloor", "hypertonicpelvicfloor",
+           "postpartumpelvicfloor", "pelvicfloorpregnancy"]
+_NEW_SYMPTOMS = ["peeingwhenlaughing", "leakingwhenjumping", "bladderhealth", "intimatewellness", "painfulperiods", "pelvicpressure"]
+_NEW_DEVICES = ["perifit", "elvie", "kegelapp", "kegeltrainer", "kegelweights", "yonieggs"]
+_NEW_STAGES = ["pregnancyjourney", "trimester", "secondtimemom", "thirdtrimester", "birthrecovery", "momtok"]
+NEW_TAGS_JAN = _NEW_PF + _NEW_SYMPTOMS + _NEW_DEVICES + _NEW_STAGES
+DROP_TAGS_JAN = {"libido", "lowlibido", "femalelibido", "womenslibido", "sexdrive", "libidoboost", "femalepleasure", "intimacy",
+                 "deskjob", "longevity", "selfconfidence", "sedentarylifestyle", "mobility", "homeworkout", "momof3", "momover40",
+                 "postpartumweightloss", "over40women", "midlifewomen", "fitover40", "strengthtrainingover40", "wallpilates",
+                 "postpartumjourney"}
+_hers_now = set(YULIA_PRIORITY_HASHTAGS)
+HASHTAGS = [t for t in HASHTAGS if t not in DROP_TAGS_JAN or t in _hers_now]
+for _t in reversed(NEW_TAGS_JAN):
+    if _t not in HASHTAGS:
+        HASHTAGS.insert(0, _t)
+    if _t not in YULIA_PRIORITY_HASHTAGS:
+        YULIA_PRIORITY_HASHTAGS.insert(0, _t)
+HASHTAGS = list(dict.fromkeys(HASHTAGS))
