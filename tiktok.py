@@ -258,6 +258,37 @@ def search_videos(keyword, offset=0):
     return out
 
 
+
+def search_video_ids(keyword, offset=0):
+    """Video ids matching a keyword (for the commenter search). 1 request -> up to 30 ids."""
+    d = _get(P_SEARCH_POSTS, keyword=keyword, count=30, offset=offset, region="US")
+    items = d.get("aweme_list") or d.get("search_item_list") or d.get("data") or []
+    out = []
+    for it in items:
+        post = it.get("aweme_info") or it
+        if post.get("aweme_id"):
+            out.append(str(post["aweme_id"]))
+    return out
+
+
+def commenters(video_id, cursor=0, count=30):
+    """People who commented under a niche video: warm audience, often creators themselves. 1 request -> up to ~20-30 profile stubs."""
+    d = _get(f"/v1/post/{video_id}/comments", count=count, cursor=cursor, offset=cursor)
+    out, seen = [], set()
+    for c in d.get("comments") or []:
+        u = c.get("user") or {}
+        h = (u.get("unique_id") or "").lower()
+        if not h or h in seen:
+            continue
+        seen.add(h)
+        bio = u.get("signature") or ""
+        em = EMAIL_RE.findall(bio)
+        out.append({"handle": h, "uid": u.get("uid"), "name": u.get("nickname") or h,
+                    "followers": u.get("follower_count") or 0, "region": u.get("region") or "",
+                    "bio": bio, "email": em[0].strip(".").lower() if em else None})
+    return out, bool(d.get("has_more")), d.get("cursor", cursor + count)
+
+
 def _install_send_precheck():
     """Right before sending, re-measure each queued creator's median live and drop anyone below the floor
     (queue/CRM medians can be stale or inflated: 21 Dec 2026, Chloe 13.8K -> 1.0K, Tausala 6.6K -> 1.5K)."""

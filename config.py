@@ -372,3 +372,7 @@ for _t in reversed(NEW_TAGS_JAN):
     if _t not in YULIA_PRIORITY_HASHTAGS:
         YULIA_PRIORITY_HASHTAGS.insert(0, _t)
 HASHTAGS = list(dict.fromkeys(HASHTAGS))
+
+COMMENT_QUERIES = ["pelvic floor exercises", "pelvic floor weak", "kegel exercises women", "postpartum pelvic floor", "peeing when i sneeze",
+                   "pelvic floor after birth", "pelvic floor physical therapy", "bladder leaks women", "prolapse exercises",
+                   "pelvic floor menopause", "pregnancy pelvic floor", "core and pelvic floor", "hypertonic pelvic floor", "perifit", "elvie kegel"]
