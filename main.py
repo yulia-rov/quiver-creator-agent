@@ -1765,6 +1765,11 @@ def _term(*a):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _term)
+    if len(sys.argv) > 1 and sys.argv[1].startswith("findgraph@"):
+        _off = int(sys.argv[1].split("@")[1])
+        C.GRAPH_FIRST = True; C.GRAPH_ONLY = True; C.GRAPH_OFFSET = _off
+        _guard(find)()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1].startswith("deep:"):
         _guard(lambda: deep_step(sys.argv[1]))()
         sys.exit(0)
