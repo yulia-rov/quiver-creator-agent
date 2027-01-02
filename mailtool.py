@@ -150,8 +150,8 @@ def _parts_box1(tid):
             stack += p.get("parts", []) or []
         if not text and htm:
             import html as _h
-            t = re.sub(r"(?is)<(script|style).*?</\\1>", " ", htm)
-            t = re.sub(r"(?i)<br\\s*/?>|</p>|</div>", "\\n", t)
+            t = re.sub(r"(?is)<(script|style).*?</\1>", " ", htm)
+            t = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", t)
             text = _h.unescape(re.sub(r"<[^>]+>", " ", t))
         out.append((hd.get("from", ""), hd.get("date", ""), text or m.get("snippet", ""), atts))
     return out
