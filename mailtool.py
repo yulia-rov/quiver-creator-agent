@@ -36,7 +36,7 @@ def _draft(tid, box):
             raw = next((it[1] for it in data or [] if isinstance(it, tuple)), None)
             if raw:
                 m = email.message_from_bytes(raw)
-                return u, gmail._hdr(m, "To"), gmail._hdr(m, "Subject"), gmail._text(m)
+                return u, gmail._hdr(m, "To"), gmail._hdr(m, "Subject"), gmail._text(m), (m.get("Message-ID") or "").strip()
         return None
     s = gmail._svc().users()
     r = s.drafts().list(userId="me", maxResults=500).execute()
@@ -51,7 +51,7 @@ def _draft(tid, box):
             if p.get("mimeType") == "text/plain" and p.get("body", {}).get("data"):
                 body = base64.urlsafe_b64decode(p["body"]["data"]).decode("utf-8", "ignore"); break
             stack += p.get("parts", [])
-        return d["id"], hd.get("to", ""), hd.get("subject", ""), body
+        return d["id"], hd.get("to", ""), hd.get("subject", ""), body, hd.get("message-id", "").strip()
     return None
 
 
@@ -84,7 +84,7 @@ def _do(cmd, handle, arg):
         d = _draft(tid, box)
         if not d:
             return "error: no draft waiting in this thread"
-        did, dto, dsubj, body = d
+        did, dto, dsubj, body, dmid = d
         if _addr(dto) != _addr(to):
             return f"error: draft To ({_addr(dto)}) differs from the address we emailed ({_addr(to)}); not sent"
         if arg.strip():
@@ -94,9 +94,14 @@ def _do(cmd, handle, arg):
                 body = "\n".join(lines)
         if re.search(r"\$\s?\d|€\s?\d|USD\s?\d", body):
             return "error: draft contains a price; not sent (check by hand)"
-        st = gmail.thread_state(tid, box=box)
-        if st.get("me_after_first_reply") or st.get("yulia_replied_after"):
-            return "error: we already replied after her last message; not sent"
+        if box == 2:   # IMAP drafts show up in the thread: look at the last message that is not our draft
+            real = [x for x in gmail._thread_msgs(tid) if "\\draft" not in x["labels"] and x["msgid"] != dmid and x["text"].strip() != d[3].strip()]
+            if not real or gmail._is_mine(real[-1], 2):
+                return "error: we already replied after her last message; not sent"
+        else:
+            st = gmail.thread_state(tid, box=box)
+            if st.get("yulia_replied_after"):
+                return "error: we already replied after her last message; not sent"
         gmail.send_followup(tid, to, dsubj or subj, body, box=box)
         _delete_draft(did, box)
         return f"ok: draft sent to {to}, draft deleted"
