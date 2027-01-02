@@ -1402,7 +1402,8 @@ def auto_first_replies(max_per_run=15):
             if info["kind"] not in ("YES", "PRICE", "INTEREST", "QUESTION") or info["agency_like"]:
                 continue   # declines / agencies / unclear are handled by their own steps
             risky = []
-            if _GUARD_RE.search(txt): risky.append("contract/legal/agency words")
+            _g = _GUARD_RE.search(txt)
+            if _g: risky.append(f"stop word: \"{_g.group(0)}\"")
             if _NONEN_RE.search(txt) or sum(ch.isalpha() and ord(ch) > 0x24F for ch in txt) > 8: risky.append("not English")
             if info["conf"] < 0.5: risky.append(f"low confidence {info['conf']:.2f}")
             try:
