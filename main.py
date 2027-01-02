@@ -1461,7 +1461,9 @@ NOT FIT = a company / brand / app / official account or a company employee posti
 Name: {name}
 Bio: {bio}
 Recent captions: {caps}
-Return JSON only: {{"fit": true or false, "topic": "<2-4 words>"}}"""
+CREATOR GENDER: our audience is women and the creator should be a woman. If the creator is clearly a man (name, bio, pronouns, captions), set "male": true, and he is NOT FIT,
+except a doctor / physio / pelvic health professional whose content is women's pelvic health (then male may be true but fit stays true). If unsure, "male": false.
+Return JSON only: {{"fit": true or false, "male": true or false, "topic": "<2-4 words>"}}"""
 
 
 def screen_niche():
@@ -1470,8 +1472,8 @@ def screen_niche():
     rows = crm.queued_today()
     _her = {"#" + t for t in getattr(C, "YULIA_PRIORITY_HASHTAGS", [])} | set(getattr(C, "YULIA_PRIORITY_HASHTAGS", []))
     _skip = [x for x in rows if len(x[1]) > 13 and x[1][13].strip().lstrip("#") in {t.lstrip("#") for t in _her}]
-    rows = [x for x in rows if x not in _skip]
-    print(f"screening {len(rows)} queued creators ({len(_skip)} found by Yulia's own tags are kept without screening)", flush=True)
+    _skip_ids = {id(x) for x in _skip}
+    print(f"screening {len(rows)} queued creators ({len(_skip)} found by Yulia's own tags: only the male-creator rule applies)", flush=True)
 
     def one(item):
         n, r = item
@@ -1484,7 +1486,10 @@ def screen_niche():
                  "content": NICHE_PROMPT.format(name=p.get("name", ""), bio=(p.get("bio") or "")[:300], caps=caps)}])
             t = writer._txt(m_)
             d = _json.loads(t[t.find("{"): t.rfind("}") + 1])
-            return n, h, bool(d.get("fit")), d.get("topic", "")
+            fit = bool(d.get("fit"))
+            if id(item) in _skip_ids:  # Yulia's own tags: topic is trusted, only the gender rule applies
+                fit = not (d.get("male") and not fit)
+            return n, h, fit, d.get("topic", "")
         except RuntimeError:
             raise
         except Exception as e:
