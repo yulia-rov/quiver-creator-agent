@@ -67,6 +67,106 @@ def _addr(s):
     return email.utils.parseaddr(s)[1].lower()
 
 
+# ---------------------------------------------------------------- full thread + attachments
+
+_IMG = ("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif")
+
+
+def _b64(b):
+    return base64.standard_b64encode(b).decode()
+
+
+def _read_attachment(name, mime, data):
+    """Ask Claude to transcribe an image / PDF the creator attached (analytics screenshots etc.)."""
+    import writer
+    if len(data) > 4_500_000:
+        return "[too large to read: %d KB]" % (len(data) // 1024)
+    if mime in _IMG:
+        block = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg" if mime == "image/jpg" else mime, "data": _b64(data)}}
+    elif mime == "application/pdf":
+        block = {"type": "document", "source": {"type": "base64", "media_type": mime, "data": _b64(data)}}
+    else:
+        return f"[{mime}, not readable here]"
+    q = ("Transcribe everything in this file that is text or numbers. If it is a TikTok Analytics / audience screenshot, list exactly: "
+         "which tab it is, gender split, age groups with %, top countries/territories with %, and any view or follower numbers, as plain lines. "
+         "If it is something else, say what it is in one sentence and transcribe the text. Never guess numbers you cannot read; write 'unclear'.")
+    r = writer.client.messages.create(model=writer.MODEL, max_tokens=900, messages=[{"role": "user", "content": [block, {"type": "text", "text": q}]}])
+    return writer._txt(r)[:1800]
+
+
+def _parts_box2(tid):
+    """[(from, date, text, [(name, mime, bytes)])] oldest first, drafts left out."""
+    c = gmail._all_mail()
+    out = []
+    for u in gmail._search(c, "X-GM-THRID", str(int(tid, 16))):
+        typ, data = c.uid("FETCH", u, "(X-GM-LABELS BODY.PEEK[])")
+        for item in data or []:
+            if not isinstance(item, tuple):
+                continue
+            if "\\draft" in item[0].decode("ascii", "ignore").lower():
+                continue
+            msg = email.message_from_bytes(item[1])
+            atts = []
+            for p in msg.walk():
+                mt = p.get_content_type()
+                if p.get_content_maintype() == "multipart" or (mt.startswith("text/") and not p.get_filename()):
+                    continue
+                try:
+                    b = p.get_payload(decode=True) or b""
+                except Exception:
+                    continue
+                if len(b) > 20000:
+                    atts.append((p.get_filename() or "inline", mt, b))
+            out.append((gmail._hdr(msg, "From"), gmail._hdr(msg, "Date"), gmail._text(msg), atts))
+    return out
+
+
+def _parts_box1(tid):
+    s = gmail._svc().users()
+    th = s.threads().get(userId="me", id=tid, format="full").execute()
+    out = []
+    for m in th.get("messages", []):
+        if "DRAFT" in m.get("labelIds", []):
+            continue
+        hd = {h["name"].lower(): h["value"] for h in m["payload"]["headers"]}
+        text, atts = "", []
+        stack = [m["payload"]]
+        while stack:
+            p = stack.pop(0)
+            body = p.get("body", {})
+            if p.get("mimeType") == "text/plain" and body.get("data") and not p.get("filename") and not text:
+                text = base64.urlsafe_b64decode(body["data"]).decode("utf-8", "ignore")
+            elif body.get("size", 0) > 20000 and not p.get("mimeType", "").startswith("text/") and not p.get("mimeType", "").startswith("multipart"):
+                data = body.get("data")
+                if data:
+                    b = base64.urlsafe_b64decode(data)
+                else:
+                    b = base64.urlsafe_b64decode(s.messages().attachments().get(userId="me", messageId=m["id"], id=body["attachmentId"]).execute()["data"])
+                atts.append((p.get("filename") or "inline", p.get("mimeType", ""), b))
+            stack += p.get("parts", []) or []
+        out.append((hd.get("from", ""), hd.get("date", ""), text or m.get("snippet", ""), atts))
+    return out
+
+
+def full_thread(tid, box, me):
+    parts = _parts_box2(tid) if box == 2 else _parts_box1(tid)
+    lines, n_read = [], 0
+    for frm, date, text, atts in parts:
+        who = "US (Yulia)" if me.lower() in frm.lower() else "CREATOR"
+        lines.append(f"=== {who} | {date[:31]} | {email.utils.parseaddr(frm)[1]} ===")
+        lines.append(_clean(gmail._strip_quote(text)).strip()[:3500] or "(empty)")
+        for name, mt, b in atts:
+            if who != "CREATOR" or n_read >= 8:
+                lines.append(f"[attachment {name} {mt} {len(b)//1024}KB, not read]")
+                continue
+            n_read += 1
+            try:
+                lines.append(f"[ATTACHMENT {name} ({mt}) READ BY CLAUDE]:\n" + _read_attachment(name, mt, b))
+            except Exception as e:
+                lines.append(f"[attachment {name}: could not read: {type(e).__name__}]")
+    return "\n".join(lines)
+
+
 def _do(cmd, handle, arg):
     r = _find(handle)
     if not r:
@@ -74,9 +174,9 @@ def _do(cmd, handle, arg):
     tid, box, to, subj = r[11].strip(), (2 if len(r) > 12 and r[12].strip() == "2" else 1), r[3].strip(), r[7]
     if cmd == "read":
         st = gmail.thread_state(tid, box=box)
-        txt = _clean(gmail.last_reply_text(tid, box=box))
+        txt = full_thread(tid, box, gmail.sender_email(box))
         d = _draft(tid, box)
-        out = f"state={st}; attachments from creator={gmail.creator_attachments(tid, box)}; box={box}; to={to}\n--- HER LAST MESSAGE ---\n{txt}"
+        out = f"state={st}; box={box}; to={to}\n--- WHOLE THREAD, oldest first ---\n{txt}"
         if d:
             out += f"\n--- OUR WAITING DRAFT (to {d[1]}) ---\n{_clean(d[3])[:3000]}"
         return "ok\n" + out
