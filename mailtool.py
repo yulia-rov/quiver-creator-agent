@@ -2,6 +2,8 @@
 Tab 'Agent mail' (private Google Sheet): A command, B handle, C argument, D status, E result, F created.
   read      -> E = her last message (quotes stripped, password lines removed) + our waiting draft + thread state
   senddraft -> sends OUR waiting draft in that thread (C = optional new first name for the greeting 'Hi X,'), then deletes the draft
+  trash / archive -> move the whole thread to Trash / out of the Inbox (label Declined); crm -> C = 'status=..;reminder=..;note=..'; dnc -> Do not contact, C = reason
+  queue     -> C = new status in Agent queue; crmread -> Creators row + queue row
   reply     -> sends C as a reply in the thread (signature added)
 Rows are written only after Yulia's explicit go-ahead. Results go into the sheet, never into the (public) GitHub log."""
 import re, base64, email, datetime, traceback
@@ -210,6 +212,26 @@ def _do(cmd, handle, arg):
             return "error: empty body"
         gmail.send_followup(tid, to, subj if subj.startswith("Re:") else "Re: " + subj, arg, box=box)
         return f"ok: reply sent to {to}"
+    if cmd == "trash":
+        return f"ok: thread moved to Trash ({gmail.trash_thread(tid, box)} msgs)"
+    if cmd == "archive":
+        return f"ok: thread archived with label Declined ({gmail.archive_thread(tid, box)} msgs)"
+    if cmd == "crm":   # arg: status=...;reminder=YYYY-MM-DD;note=...   (any part optional)
+        kv = dict(x.split("=", 1) for x in re.split(r";\s*(?=status=|reminder=|note=)", arg) if "=" in x)
+        crm.update_creator(handle, status=kv.get("status"), reminder=kv.get("reminder"), note=kv.get("note"))
+        return f"ok: Creators row updated: {list(kv)}"
+    if cmd == "dnc":   # arg = reason
+        return "ok: Do not contact: " + crm.do_not_contact(handle, to, arg or "declined")
+    if cmd == "queue":   # arg = new status for the Agent queue column J
+        for n, row in enumerate(crm.queue_ws().get_all_values(), start=1):
+            if n > 1 and len(row) > 11 and row[11].strip() == tid:
+                crm.queue_ws().update(f"J{n}", [[arg.strip()]])
+                return f"ok: queue row {n} -> {arg.strip()}"
+        return "error: queue row not found"
+    if cmd == "crmread":
+        ws, row = crm.creators_row(handle)
+        cr = ws.row_values(row) if row else []
+        return "ok\nCreators row %s: %s\nQueue row: %s" % (row, " | ".join(cr)[:3000], " | ".join(x[:150] for x in r[:14]))
     return "error: unknown command"
 
 
