@@ -131,13 +131,15 @@ def _parts_box1(tid):
         if "DRAFT" in m.get("labelIds", []):
             continue
         hd = {h["name"].lower(): h["value"] for h in m["payload"]["headers"]}
-        text, atts = "", []
+        text, htm, atts = "", "", []
         stack = [m["payload"]]
         while stack:
             p = stack.pop(0)
             body = p.get("body", {})
             if p.get("mimeType") == "text/plain" and body.get("data") and not p.get("filename") and not text:
                 text = base64.urlsafe_b64decode(body["data"]).decode("utf-8", "ignore")
+            elif p.get("mimeType") == "text/html" and body.get("data") and not p.get("filename") and not htm:
+                htm = base64.urlsafe_b64decode(body["data"]).decode("utf-8", "ignore")
             elif body.get("size", 0) > 20000 and not p.get("mimeType", "").startswith("text/") and not p.get("mimeType", "").startswith("multipart"):
                 data = body.get("data")
                 if data:
@@ -146,6 +148,11 @@ def _parts_box1(tid):
                     b = base64.urlsafe_b64decode(s.messages().attachments().get(userId="me", messageId=m["id"], id=body["attachmentId"]).execute()["data"])
                 atts.append((p.get("filename") or "inline", p.get("mimeType", ""), b))
             stack += p.get("parts", []) or []
+        if not text and htm:
+            import html as _h
+            t = re.sub(r"(?is)<(script|style).*?</\\1>", " ", htm)
+            t = re.sub(r"(?i)<br\\s*/?>|</p>|</div>", "\\n", t)
+            text = _h.unescape(re.sub(r"<[^>]+>", " ", t))
         out.append((hd.get("from", ""), hd.get("date", ""), text or m.get("snippet", ""), atts))
     return out
 
